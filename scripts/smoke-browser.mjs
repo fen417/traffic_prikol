@@ -16,6 +16,10 @@ try{
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'native 3D context');
  assert.ok(await page.evaluate(()=>window.__gameTest.renderer().parkingBays>0),'parking surfaces generated');
  await shot('overview');
+ await page.locator('#quickSettings').click();await page.locator('#lightMode').selectOption('evening');await page.locator('#graphicsQuality').selectOption('low');await page.locator('#saveSettings').click();
+ assert.equal(await page.evaluate(()=>window.__gameTest.renderer().light),'evening');assert.equal(await page.evaluate(()=>window.__gameTest.renderer().quality),'low');
+ await shot('evening');
+ await page.locator('#quickSettings').click();await page.locator('#lightMode').selectOption('day');await page.locator('#graphicsQuality').selectOption('balanced');await page.locator('#saveSettings').click();
  await page.mouse.move(720,450);await page.mouse.wheel(0,-650);await page.waitForTimeout(650);await shot('detail');
  await page.mouse.wheel(0,650);await page.waitForTimeout(650);
  await page.locator('[data-cat=traffic]').click();await page.locator('[data-tool=info]').click();await page.locator('[data-cat=road]').click();

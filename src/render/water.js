@@ -3,14 +3,15 @@ import * as T from '../../vendor/three/three.module.min.js';
 // Subtle animated water surface over the existing shoreline geometry.
 export function waterMaterial(){
   return new T.ShaderMaterial({
-    uniforms:{uTime:{value:0}},side:T.DoubleSide,
+    uniforms:{uTime:{value:0},uDay:{value:1},uWarm:{value:0}},side:T.DoubleSide,
     vertexShader:`varying vec2 vMap; void main(){vec4 p=modelMatrix*vec4(position,1.0);vMap=p.xz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-    fragmentShader:`uniform float uTime; varying vec2 vMap;
+    fragmentShader:`uniform float uTime,uDay,uWarm; varying vec2 vMap;
       void main(){
         float w=sin(vMap.x*.073+vMap.y*.038+uTime*.65)*.5+sin(vMap.y*.11-vMap.x*.024-uTime*.44)*.3;
         float ripple=sin(vMap.y*.38+vMap.x*.12+uTime*.85+w*1.9);
         float light=smoothstep(.87,1.,ripple)*.045;
-        vec3 c=mix(vec3(.105,.285,.405),vec3(.20,.45,.57),.5+w*.15)+light;
+        vec3 c=mix(vec3(.065,.19,.25),vec3(.15,.36,.40),.5+w*.15)+light;
+        c=c*uDay+vec3(.045,.018,0.)*uWarm;
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`

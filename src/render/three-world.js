@@ -1,3 +1,4 @@
+import {applyLight,terrainMaterial,contactTexture} from './art-direction.js';
 import {parkingRequirements,renderParking} from './city-details.js';
 import {signalColor} from './signal-visuals.js';
 import {waterMaterial,makeWater} from './water.js';
@@ -38,12 +39,13 @@ export class ThreeWorld{
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
     this.renderer.setClearColor('#9aaf8c');
     this.scene=new T.Scene();this.camera=new T.OrthographicCamera(-1,1,1,-1,.1,16000);
-    this.scene.add(new T.HemisphereLight(0xf2f7ff,0x819068,1.5));
+    this.ambient=new T.HemisphereLight(0xf2f7ff,0x819068,1.5);this.scene.add(this.ambient);
     this.sun=new T.DirectionalLight(0xffefd8,1.7);this.sun.castShadow=true;
     this.sun.shadow.mapSize.set(1024,1024);this.sun.shadow.bias=-.00025;this.sun.shadow.normalBias=.5;
     this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
     this.mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-    this.terrain=batch(this.scene,this.mat);this.infrastructure=batch(this.scene,this.mat);
+    this.terrainDetail={value:0};this.terrain=batch(this.scene,terrainMaterial(this.terrainDetail));this.infrastructure=batch(this.scene,this.mat);
+    this.contactMap=contactTexture();this.contactMesh=null;this.lightMode='day';
     this.legacyCars=batch(this.scene,this.mat);
     this.parking=batch(this.scene,this.mat);this.parkingKey='';this.parkingCounts=new Map();this.signalSpecs=[];this.signalMeshes=new Map();
     const lampShape=new T.SphereGeometry(.30,8,5);
@@ -75,6 +77,7 @@ export class ThreeWorld{
     if(this.key===key)return;
     this.key=key;
     for(const b of this.staticInstances.values())b.dispose();this.staticInstances.clear();
+    if(this.contactMesh){this.scene.remove(this.contactMesh);this.contactMesh.geometry.dispose();this.contactMesh.material.dispose();this.contactMesh.dispose();this.contactMesh=null;}
     const terrain=new Mesh(),trees=[],m=new Mesh(),visible=p=>layer==='all'||Number(layer)===p.z;
     terrainMesh(s,terrain,this.ready?t=>trees.push(t):null);
     replace(this.terrain,terrain);
@@ -85,6 +88,15 @@ export class ThreeWorld{
     this.parkingKey='';this.signalKey='';
     replace(this.infrastructure,m);
     if(!this.ready)return;
+    // Cheap ground contact for buildings, even when the hardware shadow pass is disabled.
+    const shadowGeom=new T.PlaneGeometry(1,1);shadowGeom.rotateX(-Math.PI/2);
+    const shadowMat=new T.MeshBasicMaterial({map:this.contactMap,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    const contacts=new T.InstancedMesh(shadowGeom,shadowMat,Math.max(1,s.buildings.length));contacts.count=0;contacts.frustumCulled=false;
+    for(const b of s.buildings){
+      this.transform.position.set(b.x+2,.218,b.y+2);this.transform.rotation.set(0,0,0);
+      const span=['industry','warehouse'].includes(b.kind)?53:40;this.transform.scale.set(span,1,span);this.transform.updateMatrix();contacts.setMatrixAt(contacts.count++,this.transform.matrix);
+    }
+    contacts.instanceMatrix.needsUpdate=true;this.scene.add(contacts);this.contactMesh=contacts;
     const nodes=new Map(s.nodes.map(n=>[n.id,n]));
     const groups=new Map();
     const add=(name,p)=>{const key=name+':'+Math.floor(p.x/1000)+':'+Math.floor(p.y/1000);if(!groups.has(key))groups.set(key,{name,items:[]});groups.get(key).items.push(p);};
@@ -142,7 +154,7 @@ export class ThreeWorld{
   }
   draw(s,R,now){
     if(this.lost)return false;
-    const {w,h}=R,dpr=this.software?Math.min(.55,R.dpr):Math.min(1.5,R.dpr),zoom=R.cam.zoom;
+    const {w,h}=R,dpr=this.software?Math.min(.55,R.dpr):Math.min(R.graphicsQuality==='low'?.8:R.graphicsQuality==='high'?2:1.5,R.dpr),zoom=R.cam.zoom;
     // Software rasterizers are a fallback, not a hardware benchmark. Avoid flooding their compositor.
     if(this.software&&this.lastDraw!==undefined&&performance.now()-this.lastDraw<150&&this.ready)return true;
     this.lastDraw=performance.now();
@@ -155,11 +167,13 @@ export class ThreeWorld{
     camera.position.set(R.cam.x+sa*si*6000,co*6000,R.cam.y+ca*si*6000);
     camera.up.set(-sa*co,si,-ca*co);camera.lookAt(R.cam.x,0,R.cam.y);camera.updateProjectionMatrix();
     // Local soft shadows only at useful detail distances. Far overview uses the ambient pass.
-    const shadow=zoom>.85&&!this.software;
+    const quality=R.graphicsQuality||'balanced';
+    const shadow=zoom>(quality==='high'?.56:.85)&&quality!=='low'&&!this.software;
     this.renderer.shadowMap.enabled=shadow;
     this.sun.castShadow=shadow;
-    this.sun.target.position.set(R.cam.x,0,R.cam.y);
-    this.sun.position.set(R.cam.x-300,550,R.cam.y-400);
+    this.lightMode=R.lightMode||'day';
+    this.currentLight=applyLight(this,this.lightMode,s.time,R.cam,zoom);
+    if(this.contactMesh)this.contactMesh.visible=zoom>.25&&(R.layer==='all'||Number(R.layer)===0);
     const span=Math.min(1300,Math.max(120,Math.max(w,h)/zoom*.6));
     Object.assign(this.sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:1,far:1800});
     this.sun.shadow.camera.updateProjectionMatrix();
@@ -169,15 +183,15 @@ export class ThreeWorld{
     else{
       for(const b of this.vehicles.values())b.begin();
       const roads=new Map(s.roads.map(r=>[r.id,r]));
-      const reachX=w/zoom+180,reachY=h/zoom/Math.max(.3,co)+180;
+      const reach=Math.hypot(w/2,h/2/Math.max(.3,co))/zoom+90;
       for(const v of [...s.vehicles,...(s.parkedCars||[]),...(s.parkedBuses||[]),...(s.trains||[])]){
         if(!R.visible(v))continue;
         const o=R.oldPositions.get(v.id),close=o&&Math.hypot(v.x-o.x,v.y-o.y)<45;
         const x=close?lerp(o.x,v.x,ratio):v.x,y=close?lerp(o.y,v.y,ratio):v.y;
-        if(Math.abs(x-R.cam.x)>reachX||Math.abs(y-R.cam.y)>reachY)continue;
+        if(Math.hypot(x-R.cam.x,y-R.cam.y)>reach)continue;
         let angle=v.angle||0;if(close&&Number.isFinite(o.angle))angle=o.angle+Math.atan2(Math.sin(angle-o.angle),Math.cos(angle-o.angle))*ratio;
         const train=['rail','metro','freight'].includes(v.kind),name=train?(v.kind==='rail'?'train':v.kind):v.kind==='car'?(v.id%4===0?'suv':'car'):v.kind;
-        const low=zoom<.48&&!train&&R.follow!==v.id&&R.selected?.id!==v.id;
+        const low=zoom<(quality==='low'?.8:quality==='high'?.32:.48)&&!train&&R.follow!==v.id&&R.selected?.id!==v.id;
         const b=this.vehicles.get(low?'vehicle-lod':name);if(!b)continue;
         const r=roads.get(Number(v.edge?.split(':')[0])),t=r?(v.edge.split(':')[1]==='-1'?1-v.pos/r.len:v.pos/r.len):0;
         let z=r?roadElevation(r,s,clamp(t||0,0,1)):Math.max(.2,(v.z||0)*6+.2);

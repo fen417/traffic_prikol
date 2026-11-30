@@ -16,6 +16,7 @@ export class Renderer {
     });
     this.world3d=null;
     this.tilt=.82;
+    this.lightMode='day';this.graphicsQuality='balanced';this.lastFrame=null;
     this.use3D=true;
     try{
       try{this.world3d=new ThreeWorld(document.getElementById('world3d'));}
@@ -471,11 +472,13 @@ export class Renderer {
   }
  draw(now){
     let c=this.ctx,s=this.state,z=this.cam.zoom;
+    const dt=Math.min(.1,Math.max(0,(now-(this.lastFrame??now-16))/1000));this.lastFrame=now;
     if(s&&this.follow){
       let v=[...s.vehicles,...(s.parkedCars||[])].find(v=>v.id===this.follow);
       if(v){
-        this.cam.x+=(v.x-this.cam.x)*.12;
-        this.cam.y+=(v.y-this.cam.y)*.12
+        const k=1-Math.exp(-8*dt);
+        this.cam.x+=(v.x-this.cam.x)*k;
+        this.cam.y+=(v.y-this.cam.y)*k
       }else this.follow=null
     }c.setTransform(this.dpr,0,0,this.dpr,0,0);
     c.clearRect(0,0,this.w,this.h);
