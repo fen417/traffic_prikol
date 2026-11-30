@@ -112,7 +112,7 @@ export class Renderer {
     this.follow=null
   }
  setState(s){
-    this.oldPositions=new Map((this.state?.vehicles||[]).map(v=>[v.id,v]));
+    this.oldPositions=new Map([...(this.state?.vehicles||[]),...(this.state?.parkedCars||[])].map(v=>[v.id,v]));
     this.state=s;
     this.received=performance.now();
     let k=[s.revision,s.seed,s.bounds?.width,s.bounds?.height,this.layer].join(':');
@@ -561,7 +561,21 @@ export class Renderer {
         }
       }
     }
- let ratio=clamp((now-this.received)/100,0,1);
+ // Route overlay uses the real ordered lane route; direction is respected.
+    if(this.selected?.kind==='vehicle'){
+      const v=s.vehicles.find(v=>v.id===this.selected.id);
+      if(v?.path){
+        const roads=new Map(s.roads.map(r=>[r.id,r]));
+        for(const k of v.path.slice(v.index||0)){
+          const [id,d]=k.split(':').map(Number),r=roads.get(id);
+          if(!r||!this.visible(r))continue;
+          const ps=d===1?r.points:r.points.slice().reverse();
+          this.stroke(c,ps,'#123c4dc0',7/z);
+          this.stroke(c,ps,'#87f8ff',3/z,[9/z,4/z]);
+        }
+      }
+    }
+    let ratio=clamp((now-this.received)/100,0,1);
     for(let v of [...s.vehicles,...(s.parkedCars||[]),...(s.parkedBuses||[])]){
       if(active3D&&!(this.selected?.kind==='vehicle'&&v.id===this.selected.id))continue;
       if(!this.visible(v))continue;

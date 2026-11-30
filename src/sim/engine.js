@@ -521,6 +521,7 @@ export function engineFactory(C){
     }return seen
   }
  function recalc(s,g,old){
+    ensurePrivateFleet(s);
     let lost=0;
     const active=[];
     const bs=new Map(s.buildings.map(b=>[b.id,b]));

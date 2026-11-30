@@ -6,3 +6,23 @@ test('private fleet remains finite and completes return journeys',()=>{let {s,g}
 test('disconnected buildings do not generate unlimited queues',()=>{let s=E.initial(417,'sandbox'),g=E.graph(s);const fleet=s.buildings.flatMap(b=>b.fleet).length;for(let i=0;i<6000;i++)g=E.tick(s,g);assert.ok(s.buildings.reduce((n,b)=>n+b.queue.length,0)<=fleet);});
 test('deleted road preserves private car identity',()=>{let {s,g}=setup();for(let i=0;i<500;i++)g=E.tick(s,g);const v=s.vehicles.find(v=>v.pos>8&&v.pos<g.edges.get(v.edge).len-8);assert.ok(v);const id=v.id,old=g;assert.ok(E.modify(s,{op:'delete',id:g.edges.get(v.edge).road}).ok);g=E.graph(s);E.recalc(s,g,old);assert.ok([...s.vehicles,...E.snapshot(s,g).parkedCars].some(v=>v.id===id));});
 test('old dynamic saves are explicitly incompatible',()=>{const s=E.initial();assert.throws(()=>E.validate({...s,version:2}),/версия сохранения/);});
+
+test('parked cars keep their allocated position while other cars depart',()=>{
+  let {s,g}=setup();let prev=new Map();
+  for(let i=0;i<6000;i++){
+    g=E.tick(s,g);
+    const now=new Map(),occupied=new Set();
+    for(const v of E.snapshot(s,g,false).parkedCars){
+      if(v.blocked)continue;
+      const k=v.parkingBuilding+':'+v.parkingSlot;
+      assert.ok(!occupied.has(k),'duplicate parking slot');
+      occupied.add(k);
+      const old=prev.get(v.id);
+      if(old&&old.parkingBuilding===v.parkingBuilding){
+        assert.equal(v.x,old.x);assert.equal(v.y,old.y);
+      }
+      now.set(v.id,v);
+    }
+    prev=now;
+  }
+});
