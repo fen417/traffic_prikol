@@ -61,7 +61,11 @@ export function setupScenario(s,api,training=false){
   for(let [i,deg] of d.angles.entries()){
     let a=deg*Math.PI/180,r=d.offset?520+(i%2)*130:d.cascade?770:570;
     let x=center.x+Math.cos(a)*r,y=center.y+Math.sin(a)*r,t=addTown(s,x,y,['Северный','Восточный','Южный','Западный','Пригород'][i]),n=s.nodes.find(n=>n.id===t.center),p=node(s,center.x+Math.cos(a)*(d.cascade?250:200),center.y+Math.sin(a)*(d.cascade?250:200),0);
-    road(s,n,p,d.highway&&(!d.local||i%2===0)?9:2);
+    // Link the outer street node facing the regional road, not the centre.
+    // Otherwise cardinal roads duplicate an existing local street for 105–125 m.
+    const localIds=new Set(s.buildings.filter(b=>b.town===t.id&&b.node!==n.id).map(b=>b.node));
+    const approach=s.nodes.filter(q=>localIds.has(q.id)).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0]||n;
+    road(s,approach,p,d.highway&&(!d.local||i%2===0)?9:2);
     ends.push(p)
   }if(d.river)s.terrain.push({
     kind:'river',x:1760,y:0,w:80,h:2400
