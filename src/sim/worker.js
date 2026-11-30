@@ -1,4 +1,5 @@
 import {E} from './engine.js';
+import {planInterchange,buildInterchange} from './interchange.js';
 import {CONFIG as C} from '../core/config.js';
 import {buildStation,buildTrack,addRailLine,removeLine,ensureTransit} from './transit.js';
 let s=E.initial(),g=E.graph(s),undo=[],redo=[],last=performance.now(),acc=0;
@@ -25,6 +26,8 @@ case 'links':r=transact(()=>{let n=g.ns.get(m.id);if(!n)return {ok:false,error:'
 case 'line':r=transact(()=>{if(s.stage<6&&s.unlocks!=='all')return {ok:false,error:'Автобусы открываются на этапе 6'};if(m.stops.length<2||m.stops.some(n=>!g.ns.has(n)))return {ok:false,error:'Добавьте минимум две остановки'};for(let i=0;i<m.stops.length;i++)if(E.route(g,m.stops[i],m.stops[(i+1)%m.stops.length],'bus')===null)return {ok:false,error:'Нет автобусного маршрута'};s.lines.push({id:s.nextId++,kind:'bus',name:m.name||'Линия '+(s.lines.length+1),stops:m.stops,count:Math.max(1,Math.min(40,m.count|0)),capacity:m.capacity===12?12:8,active:0,nextStop:0,nextSpawn:s.time,revenue:0,cost:0,trips:0,waiting:0});return {ok:true}});break;
 case 'lineUpdate':{let l=s.lines.find(x=>x.id===m.id);if(!l)r={ok:false,error:'Линия не найдена'};else{l.count=Math.max(1,Math.min(40,m.count|0));if(l.kind==='bus')l.capacity=m.capacity===12?12:8}}break;
 case 'lineDelete':removeLine(s,m.id);break;
+case 'interchangePreview':send('interchangePreview',{result:planInterchange(s,E,m.id,m.style)});return;
+case 'interchange':r=transact(()=>s.stage<8&&s.unlocks!=='all'?{ok:false,error:'Развязки открываются на этапе 8'}:buildInterchange(s,E,m.id,m.style));break;
 case 'station':case 'track':case 'railLine':r=transact(()=>{if(s.stage<7&&s.unlocks!=='all')return {ok:false,error:'Рельсовый транспорт открывается на этапе 7'};return m.op==='station'?buildStation(s,m,C):m.op==='track'?buildTrack(s,m):addRailLine(s,m)});break;
 case 'terrain':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(m.kind==='erase'){s.terrain=s.terrain.filter(t=>!E.inside(m,t))}else s.terrain.push({kind:m.kind,x:m.x,y:m.y,w:m.size,h:m.kind==='river'?C.height:m.size*.7});return {ok:true}});break;
 case 'town':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(s.towns.some(t=>E.dist(t,m)<180)||s.terrain.some(t=>E.inside(m,t)))return {ok:false,error:'Занятая территория'};E.addTown(s,m.x,m.y,'Посёлок '+(s.towns.length+1));return {ok:true}});break;
