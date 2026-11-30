@@ -8,7 +8,7 @@ function refresh(old){g=E.graph(s);const lost=E.recalc(s,g,old);for(const b of s
 function transact(fn){const backup=copy(s),old=g;let r;try{r=fn();if(!r?.ok){s=backup;g=E.graph(s);return r||{ok:false,error:'Действие не выполнено'}}const lost=refresh(old);if(s.paused){undo.push(backup);if(undo.length>60)undo.shift();redo=[]}return {...r,lost}}catch(e){s=backup;g=E.graph(s);return {ok:false,error:e.message}}}
 function update(){send('state',{state:E.snapshot(s,g),undo:undo.length,redo:redo.length})}
 onmessage=({data:m})=>{try{let r={ok:true};switch(m.op){
-case 'new':s=E.initial(m.seed,m.mode,m.challenge,m.difficulty);g=E.graph(s);E.recalc(s,g);undo=[];redo=[];acc=0;break;
+case 'new':s=E.initial(m.seed,m.mode,m.challenge,m.difficulty,m.mapSize);g=E.graph(s);E.recalc(s,g);undo=[];redo=[];acc=0;break;
 case 'pause':s.paused=m.value??!s.paused;if(!s.paused){undo=[];redo=[]}break;
 case 'speed':s.speed=[1,2,4].includes(m.value)?m.value:1;s.paused=false;undo=[];redo=[];break;
 case 'preview':send('preview',{seq:m.seq,result:E.preview(s,m)});return;
@@ -29,7 +29,7 @@ case 'lineDelete':removeLine(s,m.id);break;
 case 'interchangePreview':send('interchangePreview',{result:planInterchange(s,E,m.id,m.style)});return;
 case 'interchange':r=transact(()=>s.stage<8&&s.unlocks!=='all'?{ok:false,error:'Развязки открываются на этапе 8'}:buildInterchange(s,E,m.id,m.style));break;
 case 'station':case 'track':case 'railLine':r=transact(()=>{if(s.stage<7&&s.unlocks!=='all')return {ok:false,error:'Рельсовый транспорт открывается на этапе 7'};return m.op==='station'?buildStation(s,m,C):m.op==='track'?buildTrack(s,m):addRailLine(s,m)});break;
-case 'terrain':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(m.kind==='erase'){s.terrain=s.terrain.filter(t=>!E.inside(m,t))}else s.terrain.push({kind:m.kind,x:m.x,y:m.y,w:m.size,h:m.kind==='river'?C.height:m.size*.7});return {ok:true}});break;
+case 'terrain':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(m.kind==='erase'){s.terrain=s.terrain.filter(t=>!E.inside(m,t))}else s.terrain.push({kind:m.kind,x:m.x,y:m.y,w:m.size,h:m.kind==='river'?(s.world?.height||C.height):m.size*.7});return {ok:true}});break;
 case 'town':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(s.towns.some(t=>E.dist(t,m)<180)||s.terrain.some(t=>E.inside(m,t)))return {ok:false,error:'Занятая территория'};E.addTown(s,m.x,m.y,'Посёлок '+(s.towns.length+1));return {ok:true}});break;
 case 'building':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};let n=E.locate(s,m,0).node;if(!n)return {ok:false,error:'Выберите узел дороги'};let t=s.towns.slice().sort((a,b)=>E.dist(a,n)-E.dist(b,n))[0];E.building(s,t,n,n.x+30,n.y+30,m.kind);return {ok:true}});break;
 case 'serialize':send('save',{request:m.request,state:copy(s)});return;
