@@ -1,4 +1,4 @@
-import {lanePoint,vehiclePoint,bodiesOverlap} from './junctions.js';
+import {lanePoint,vehiclePoint,bodiesOverlap,occupancyIndex} from './junctions.js';
 import {completePrivateTrip,fleetAgent} from './fleet.js';
 // Multimodal passenger and freight transport. Save-compatible extension of v1.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -264,6 +264,7 @@ export function stepTransit(s,g,dt,C,route,loads){
         if(!p)continue;
         let e=g.edges.get(p.path[0]);
         if(!e||s.vehicles.some(v=>(v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+17||v.turn?.to===e.key||v.turn?.node===e.a||bodiesOverlap({...lanePoint(e,e.entry),kind:'bus'},{...vehiclePoint(g,v,s.time),kind:v.kind})))continue;
+        if(!occupancyIndex(g,s.vehicles,s.time).free({id:f.id,kind:'bus'},lanePoint(e,e.entry)))continue;
         board(s,l,f,l.stops[f.stopIndex]);
         s.vehicles.push({
           id:s.nextId++,edge:e.key,path:p.path,index:0,pos:e.entry,speed:0,kind:'bus',goal:l.stops[(f.stopIndex+1)%l.stops.length],origin:null,destination:null,created:s.time,wait:0,travel:0,direct:0,line:l.id,busId:f.id

@@ -668,7 +668,7 @@ export function engineFactory(C){
       q.path=null;
       return false
     }if(s.vehicles.some(v=>(v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+16||v.turn?.to===e.key||v.turn?.node===e.a))return false;
-    if(s.vehicles.some(v=>bodiesOverlap({...lanePoint(e,e.entry),kind:q.kind},{...vehiclePoint(g,v,s.time),kind:v.kind})))return false;
+    if(!occupancyIndex(g,s.vehicles,s.time).free({id:agent.id,kind:q.kind},lanePoint(e,e.entry)))return false;
     let v={
       id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:e.entry,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
     };
@@ -789,7 +789,7 @@ export function engineFactory(C){
     }let loads=new Map(),groups=new Map(),reserved=new Set(),done=new Set(),trains=trainPositions(s);
     const physical=occupancyIndex(g,s.vehicles,s.time-dt);
     for(const v of s.vehicles){
-      if(v.laneChange&&s.time>=v.laneChange.end)delete v.laneChange;
+      // Keep both lane reservations until a lateral movement is accepted.
       if(v.turn){
         const t=v.turn,next=g.edges.get(t.to);
         if(!next)continue;
@@ -825,7 +825,7 @@ export function engineFactory(C){
       const e=g.edges.get(k),v=vs[0];
       if(!e||!v||v.edge!==k||v.turn||v.justTurned||v.blocked)continue;
       const next=g.edges.get(v.path[v.index+1]);
-      if(!next||e.exit-v.pos>12)continue;
+      if(!next||e.exit-v.pos>24)continue;
       const n=g.ns.get(e.b),prio=n.priority[e.road]||'main';
       v.junctionWaitSince??=s.time;
       if(prio==='stop'&&v.speed<.8)v.stopWait=(v.stopWait||0)+dt;
@@ -856,8 +856,9 @@ export function engineFactory(C){
         let gap=front?Math.max(0,front.pos-v.pos-separation(v,front)):Infinity;
         const permitted=next&&grants.get(e.b)===v.id&&!reserved.has(e.b);
         const stop=v.blocked||(next&&!permitted);
-        if(next||v.blocked)limit=Math.min(limit,Math.sqrt((stop?0:64)+6*remaining)+.01);
-        if(stop)gap=Math.min(gap,remaining);
+        const hold=Math.min(8,(e.exit-e.entry)*.3),stopDist=Math.max(0,remaining-hold);
+        if(next||v.blocked)limit=Math.min(limit,Math.sqrt((stop?0:64)+6*(stop?stopDist:remaining))+.01);
+        if(stop)gap=Math.min(gap,stopDist);
         gap=Math.min(gap,crossingGap(g,e,v,trains));
         const desired=1.2+v.speed*.85+Math.max(0,v.speed*(v.speed-(front?.speed||0))/(2*Math.sqrt(2*3)));
         const acc=2*(1-(v.speed/Math.max(.1,limit))**4-(Number.isFinite(gap)?(desired/Math.max(.1,gap))**2:0));
@@ -869,7 +870,7 @@ export function engineFactory(C){
           v.pos=before;v.speed=0;
           if(v.laneChange){v.laneChange.start+=dt;v.laneChange.end+=dt;}
           p=vehiclePoint(g,v,s.time);
-        }else v.travel+=delta;
+        }else{v.travel+=delta;if(v.laneChange&&s.time>=v.laneChange.end)delete v.laneChange;}
         physical.put(v,p);
         if(v.speed<1)v.wait+=dt;
         if(v.pos>=e.exit-.05&&!v.blocked){
@@ -878,7 +879,7 @@ export function engineFactory(C){
             const t=connector(g,e,next);
             if(!physical.corridorFree(v,t))continue;
             v.pos=e.exit;v.turn={...t,progress:0};v.speed=Math.min(8,v.speed);
-            delete v.laneChange;reserved.add(e.b);physical.put(v,vehiclePoint(g,v,s.time));
+            delete v.laneChange;reserved.add(e.b);physical.put(v,vehiclePoint(g,v,s.time));physical.reserve(v,v.turn);
           }else{done.add(v.id);finish(s,v);physical.remove(v.id);}
         }
       }

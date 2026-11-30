@@ -25,7 +25,7 @@ export function prepareJunctions(g,type){
   }
   for(const e of g.edges.values()){
     let start=radii.get(e.a)||10,end=radii.get(e.b)||10;
-    const scale=Math.min(1,Math.max(0,e.len-3)/(start+end));
+    const scale=Math.min(1,Math.max(0,e.len-Math.min(24,e.len*.5))/(start+end));
     e.entry=start*scale;e.exit=e.len-end*scale;
   }
   g.connectors=new Map();
@@ -74,24 +74,38 @@ export function bodiesOverlap(a,b){
 }
 // Local physical occupancy; refresh after each accepted movement.
 export function occupancyIndex(g,vehicles,time){
-  const cells=new Map(),positions=new Map();
+  const cells=new Map(),positions=new Map(),corridors=new Map();
   const cell=p=>Math.floor(p.x/20)+':'+Math.floor(p.y/20);
-  const nearby=p=>{
+  const nearby=(p,map=cells)=>{
     const out=[];let x=Math.floor(p.x/20),y=Math.floor(p.y/20);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)
-      for(const v of cells.get((x+i)+':'+(y+j))||[])out.push(v);
+      for(const v of map.get((x+i)+':'+(y+j))||[])out.push(v);
     return out;
   };
   function remove(id){const old=positions.get(id);if(old){cells.get(cell(old)).delete(old);positions.delete(id);}}
   function put(v,p){if(!p)return;remove(v.id);const a={...p,id:v.id,kind:v.kind};const k=cell(a);if(!cells.has(k))cells.set(k,new Set());cells.get(k).add(a);positions.set(v.id,a);}
-  function free(v,p){return p&&!nearby(p).some(o=>o.id!==v.id&&bodiesOverlap({...p,kind:v.kind},o));}
+  function free(v,p){
+    if(!p)return false;
+    const body={...p,kind:v.kind};
+    return !nearby(p).some(o=>o.id!==v.id&&bodiesOverlap(body,o))&&
+      !nearby(p,corridors).some(o=>o.id!==v.id&&bodiesOverlap(body,o));
+  }
+  function reserve(v,t){
+    for(let d=t.progress||0;d<t.len+2;d+=2){
+      const atD=Math.min(d,t.len),p=at(t.points,atD);
+      p.z=t.z+(t.zEnd-t.z)*atD/Math.max(.01,t.len);
+      const a={...p,id:v.id,kind:v.kind},k=cell(a);
+      if(!corridors.has(k))corridors.set(k,[]);
+      corridors.get(k).push(a);
+    }
+  }
   function corridorFree(v,t){
-    for(let d=0;d<=t.len+.01;d+=2){
-      const p=at(t.points,Math.min(d,t.len));p.z=t.z+(t.zEnd-t.z)*d/Math.max(.01,t.len);
+    for(let d=0;d<t.len+2;d+=2){
+      const p=at(t.points,Math.min(d,t.len));p.z=t.z+(t.zEnd-t.z)*Math.min(d,t.len)/Math.max(.01,t.len);
       if(!free(v,p))return false;
     }
     return true;
   }
-  for(const v of vehicles)put(v,vehiclePoint(g,v,time));
-  return {put,remove,free,corridorFree};
+  for(const v of vehicles){put(v,vehiclePoint(g,v,time));if(v.turn)reserve(v,v.turn);}
+  return {put,remove,free,corridorFree,reserve};
 }
