@@ -1,3 +1,4 @@
+import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
 import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary} from './fleet.js';
 import {
@@ -58,7 +59,13 @@ export function engineFactory(C){
       }
     })
   }
+ function plotContext(s){
+    return {nodes:new Map(s.nodes.map(n=>[n.id,n])),roads:s.roads.filter(r=>r.z===0&&r.kind!=='tunnel'&&r.kind!=='elevated'&&r.kind!=='bridge').map(r=>({points:shape(s,r),width:type(r.type).width}))};
+  }
  function building(s,t,n,x,y,kind){
+    const {nodes,roads}=plotContext(s),p=findPlot(s,n,kind,roads,nodes,{x,y});
+    if(!p)return null;
+    x=p.x;y=p.y;
     let b={
       id:id(s),town:t.id,node:n.id,x,y,kind,level:1,queue:[],overload:0,unreachable:0,originCounts:{
       },destinationCounts:{
@@ -79,7 +86,7 @@ export function engineFactory(C){
     road(s,a,n);
     road(s,n,b);
     let kinds=["home","office","shop","industry","warehouse"];
-    [w,e,a,b,n].forEach((p,i)=>building(s,t,p,p.x+(i===4?38:0),p.y+(i<2?-37:35),kinds[i]));
+    [w,e,a,b,n].forEach((p,i)=>building(s,t,p,p.x+(i===4?38:0),p.y+(i===1?48:i===0?-48:35),kinds[i]));
     return t
   }
  function initial(seed=417,mode="campaign",challenge=0,difficulty="normal",mapSize=3600){
@@ -340,6 +347,11 @@ export function engineFactory(C){
     if(n.road)return split(s,n.road,n,n.t);
     return node(s,p.x,p.y,z)
   }
+ function roadBuildingConflict(s,a,b,width,control){
+    const ps=control?Array.from({length:33},(_,i)=>{const t=i/32,u=1-t;return {x:u*u*a.x+2*u*t*control.x+t*t*b.x,y:u*u*a.y+2*u*t*control.y+t*t*b.y};}):[a,b];
+    const ns=new Map(s.nodes.map(n=>[n.id,n]));
+    return s.buildings.find(x=>roadHitsBuilding(ps,width,x,ns.get(x.node),0));
+  }
  function preview(s,cmd){
     let t=type(cmd.type);
     if(!t)return {
@@ -364,6 +376,10 @@ export function engineFactory(C){
     if(s.mode!=="sandbox"&&s.cash<v.cost)return {
       ...v,ok:false,error:"Недостаточно средств"
     };
+    if(v.kind==='ground'&&z===0&&(cmd.az??z)===0){
+      const hit=roadBuildingConflict(s,a,b,t.width,cmd.control);
+      if(hit)return {...v,ok:false,error:'Дорога пересекает здание #'+hit.id};
+    }
     if(a.id&&b.id&&s.roads.some(r=>r.z===z&&(r.a===a.id&&r.b===b.id||r.a===b.id&&r.b===a.id)))return {
       ...v,ok:false,error:"Дорога уже существует"
     };
@@ -485,6 +501,10 @@ export function engineFactory(C){
         ok:false,error:"Тип не открыт"
       };
       let len=length(shape(s,r));
+      if(r.z===0&&r.kind==='ground'&&t.width>type(r.type).width){
+        const hit=roadBuildingConflict(s,point(s,r.a),point(s,r.b),t.width,r.control);
+        if(hit)return {ok:false,error:'Расширение пересекает здание #'+hit.id};
+      }
       cost=Math.ceil(Math.max(0,t.price-type(r.type).price)*len*(cmd.partial?.5:1));
       if(s.mode!=="sandbox"&&s.cash<cost)return {
         ok:false,error:"Недостаточно средств"
@@ -708,24 +728,20 @@ export function engineFactory(C){
         b[Math.floor(random(s)*b.length)].level++;
         return
       }
-    }let center=point(s,t.center),angle=random(s)*Math.PI*2,radius=180+Math.floor(t.growth/5)*75;
-    let x=clamp(center.x+Math.cos(angle)*radius,40,bounds(s).width-40),y=clamp(center.y+Math.sin(angle)*radius,40,bounds(s).height-40);
-    if(s.terrain.some(a=>inside({
-      x,y
-    },a)))return;
-    let owned=new Set(s.buildings.filter(b=>b.town===t.id).map(b=>b.node));
-    let nearby=s.nodes.filter(n=>n.z===0&&owned.has(n.id)).sort((a,b)=>dist(a,{
-      x,y
-    })-dist(b,{
-      x,y
-    }))[0];
-    if(!nearby||dist(nearby,{
-      x,y
-    })<35)return;
-    let n=node(s,x,y);
-    road(s,nearby,n,1);
-    building(s,t,n,x+25,y-26,["home","office","shop","industry","warehouse"][Math.floor(random(s)*5)]);
-    t.growth++
+    }const radius=220+Math.floor(t.growth/4)*70;
+    const nodes=s.nodes.filter(n=>n.z===0&&dist(n,t)<radius&&s.roads.some(r=>r.z===0&&(r.a===n.id||r.b===n.id)));
+    if(!nodes.length)return;
+    const offset=Math.floor(random(s)*nodes.length),counts=new Map();
+    for(const b of s.buildings)counts.set(b.node,(counts.get(b.node)||0)+1);
+    const ordered=nodes.slice(offset).concat(nodes.slice(0,offset)).sort((a,b)=>(counts.get(a.id)||0)-(counts.get(b.id)||0)||dist(a,t)-dist(b,t));
+    const kind=BUILDING_KINDS[Math.floor(random(s)*BUILDING_KINDS.length)];
+    const {roads,nodes:byId}=plotContext(s);
+    for(const n of ordered){
+      if((counts.get(n.id)||0)>=3)continue;
+      const p=findPlot(s,n,kind,roads,byId);
+      if(p&&building(s,t,n,p.x,p.y,kind)){t.growth++;return;}
+    }
+    
   }
  function metrics(s,g){
     let base=s.history.filter(p=>p.time<=s.time-60).at(-1),rateTime=Math.min(60,Math.max(1,s.time-(base?.time||0))),q=s.buildings.reduce((a,b)=>a+b.queue.length,0),active=s.vehicles.length,avg=active?s.vehicles.reduce((a,v)=>a+v.speed,0)/active*3.6:0;

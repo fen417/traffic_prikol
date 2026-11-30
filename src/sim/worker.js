@@ -406,7 +406,8 @@ case 'building':r=transact(()=>{
         if(!t)return {
           ok:false,error:'Сначала создайте поселение'
         };
-        E.building(s,t,n,n.x+30,n.y+30,m.kind);
+        const b=E.building(s,t,n,n.x+30,n.y+30,m.kind);
+        if(!b)return {ok:false,error:'Нет свободного участка рядом с узлом'};
         return {
           ok:true
         }
