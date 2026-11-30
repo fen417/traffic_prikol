@@ -1,4 +1,5 @@
 import {E} from './engine.js';
+import {importMap} from '../editor/map-format.js';
 import {planInterchange,buildInterchange} from './interchange.js';
 import {CONFIG as C} from '../core/config.js';
 import {buildStation,buildTrack,addRailLine,removeLine,ensureTransit} from './transit.js';
@@ -32,9 +33,12 @@ case 'lineDelete':removeLine(s,m.id);break;
 case 'interchangePreview':send('interchangePreview',{result:planInterchange(s,E,m.id,m.style)});return;
 case 'interchange':r=transact(()=>s.stage<8&&s.unlocks!=='all'?{ok:false,error:'Развязки открываются на этапе 8'}:buildInterchange(s,E,m.id,m.style));break;
 case 'station':case 'track':case 'railLine':r=transact(()=>{if(s.stage<7&&s.unlocks!=='all')return {ok:false,error:'Рельсовый транспорт открывается на этапе 7'};return m.op==='station'?buildStation(s,m,C):m.op==='track'?buildTrack(s,m):addRailLine(s,m)});break;
+case 'loadMap':s=importMap(m.data,E,m.mode,m.difficulty);g=E.graph(s);E.recalc(s,g);undo=[];redo=[];lastHistory=null;acc=0;break;
+case 'blank':{let world=s.world?.width||3600,seed=s.seed;s=E.initial(seed,'sandbox',0,'normal',world);s.towns=[];s.buildings=[];s.nodes=[];s.roads=[];s.terrain=[];s.lines=[];s.transit=undefined;g=E.graph(s);undo=[];redo=[];lastHistory=null;acc=0;break}
+case 'eraseBuilding':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};let b=s.buildings.find(b=>b.id===m.id);if(!b)return {ok:false,error:'Здание не найдено'};if(s.transit?.stations.some(p=>p.building===b.id))return {ok:false,error:'К зданию подключена станция'};s.buildings=s.buildings.filter(x=>x.id!==b.id);return {ok:true}});break;
 case 'terrain':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(m.kind==='erase'){s.terrain=s.terrain.filter(t=>!E.inside(m,t))}else s.terrain.push({kind:m.kind,x:m.x,y:m.y,w:m.size,h:m.kind==='river'?(s.world?.height||C.height):m.size*.7});return {ok:true}});break;
 case 'town':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(s.towns.some(t=>E.dist(t,m)<180)||s.terrain.some(t=>E.inside(m,t)))return {ok:false,error:'Занятая территория'};E.addTown(s,m.x,m.y,'Посёлок '+(s.towns.length+1));return {ok:true}});break;
-case 'building':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};let n=E.locate(s,m,0).node;if(!n)return {ok:false,error:'Выберите узел дороги'};let t=s.towns.slice().sort((a,b)=>E.dist(a,n)-E.dist(b,n))[0];E.building(s,t,n,n.x+30,n.y+30,m.kind);return {ok:true}});break;
+case 'building':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};let n=E.locate(s,m,0).node;if(!n)return {ok:false,error:'Выберите узел дороги'};let t=s.towns.slice().sort((a,b)=>E.dist(a,n)-E.dist(b,n))[0];if(!t)return {ok:false,error:'Сначала создайте поселение'};E.building(s,t,n,n.x+30,n.y+30,m.kind);return {ok:true}});break;
 case 'serialize':send('save',{request:m.request,state:copy(s)});return;
 case 'load':{lastHistory=null;let v=E.validate(m.state);s=copy(v);s.paused=true;g=E.graph(s);E.recalc(s,g);undo=[];redo=[];acc=0;break}
 case 'continueChallenge':s.mode='sandbox';s.stage=8;s.unlocks='all';s.paused=true;break;
