@@ -21,6 +21,8 @@ export function planInterchange(s,E,nodeId,style='compact'){
     ok:false,error:'К узлу подключено здание'
   };
   let radius=style==='wide'?175:style==='trumpet'?135:105;
+  const minGrade=Math.min(...rs.map(r=>E.type(r.type).grade));
+  radius=Math.max(radius,Math.ceil(6/minGrade/.76));
   let arms=rs.map(r=>{
     let other=s.nodes.find(p=>p.id===(r.a===n.id?r.b:r.a)),t=E.type(r.type),l=dist(n,other);
     return {
@@ -37,7 +39,7 @@ export function planInterchange(s,E,nodeId,style='compact'){
   if(s.terrain.some(t=>arms.some(a=>E.inside(a,t))||E.inside(n,t)))return {
     ok:false,error:'Конфликт с рельефом'
   };
-  if(arms.some(a=>a.x<0||a.y<0))return {
+  if(arms.some(a=>a.x<0||a.y<0||a.x>s.world.width||a.y>s.world.height))return {
     ok:false,error:'За границей карты'
   };
   let pairs=[];
@@ -62,19 +64,18 @@ export function planInterchange(s,E,nodeId,style='compact'){
     });
     return points.length-1
   };
- // Main corridors: two one-way carriageways on opposite levels.
+ // Both directions share a single carriageway and the same ramp nodes.
  function main(a,b,z){
     if(a===undefined||b===undefined)return;
-    let A=arms[a],B=arms[b],t=E.type(A.type),tt=t.forward>1?6:4;
-    for(let [i,j] of [[a,b],[b,a]])if(arms[i].in&&arms[j].out){
-      if(z===0)add(i,j,tt,0);
-      else{
-        let pi=extra(mix(arms[i],n,.55),1),pj=extra(mix(arms[j],n,.55),1);
-        add(i,pi,tt,1);
-        add(pi,pj,tt,1);
-        add(pj,j,tt,1)
-      }
-    }
+    const ab=arms[a].in&&arms[b].out,ba=arms[b].in&&arms[a].out;
+    if(!ab&&!ba)return;
+    const lanes=Math.max(1,Math.min(E.type(arms[a].type).forward,E.type(arms[b].type).forward));
+    const tt=ab&&ba?[2,5,8,11][Math.min(4,lanes)-1]:lanes>1?6:4;
+    const x=ab?a:b,y=ab?b:a;
+    if(z===0){add(x,y,tt,0);return;}
+    const ramp=Math.max(.55,6/(radius*E.type(tt).grade)+.015);
+    const pi=extra(mix(arms[x],n,ramp),1),pj=extra(mix(arms[y],n,ramp),1);
+    add(x,pi,tt,1);add(pi,pj,tt,1);add(pj,y,tt,1);
   }
  main(upper[0],upper[1],1);
   if(lower.length===2)main(lower[0],lower[1],0);
@@ -100,7 +101,13 @@ export function planInterchange(s,E,nodeId,style='compact'){
         x:2*bis.x-n.x,y:2*bis.y-n.y
       });
       add(q2,j,4,1,bis)
-    }else add(i,j,4,z,bis)
+    }else if(z){
+      // A road tagged elevated with two ground endpoints was rendered at ground level.
+      // Split the inner connector at a real raised node, preserving the quadratic tangents.
+      const inner=mix(n,bis,.28),c1=mix(A,inner,.5),c2=mix(inner,B,.5);
+      const middle=extra(mix(c1,c2,.5),1);
+      add(i,middle,4,1,c1);add(middle,j,4,1,c2);
+    }else add(i,j,4,0,bis)
   }
  let cost=0,ghost=[];
   for(let l of links){
@@ -113,6 +120,7 @@ export function planInterchange(s,E,nodeId,style='compact'){
       }
     }):[a,b];
     let len=E.length(path);
+    if(path.some(p=>p.x<0||p.y<0||p.x>s.world.width||p.y>s.world.height))return {ok:false,error:'Съезд за границей карты'};
     if(len<10)return {
       ok:false,error:'Слишком тесная геометрия'
     };
@@ -142,7 +150,7 @@ export function buildInterchange(s,E,nodeId,style){
     else r.b=nodes[i].id
   }for(let l of plan.links){
     let r=E.road(s,nodes[l.a],nodes[l.b],l.type,l.control,l.z);
-    if(l.z)r.kind='elevated'
+    r.kind=l.z?'elevated':'ground'
   }s.nodes=s.nodes.filter(n=>n.id!==nodeId);
   if(s.mode!=='sandbox')s.cash-=plan.cost;
   s.stats.expense+=plan.cost;
