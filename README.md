@@ -19,3 +19,6 @@ GitHub Pages: Settings → Pages → Deploy from a branch → main / root. От�
 
 ## Экспериментальная модель перекрёстков
 Кубические траектории поворотов, геометрические стоп-линии и резервирование коридоров с одновременными неконфликтующими манёврами. Сохранения v3 предыдущей модели сохраняют город, экономику и идентификаторы частного парка; активные дорожные поездки однократно возвращаются в очередь с исходной парковки. Новые сохранения v3 с trafficModel=2 продолжают движение. Это ещё не анимация въезда/выезда с парковки.
+
+### Graphics remaster (Three.js)
+Local Three.js r160 and Kenney CC0 GLB models, no CDN or build step. New terrain lighting, road ribbons, intersection surfaces, animated water, instancing, view culling and distant vehicle LOD. Legacy WebGL/2D fallback remains available. See CREDITS.md. A minibus model is used for buses; underground roads remain cutaway approximations. The 1,000-car hardware performance target has not been benchmarked.

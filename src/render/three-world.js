@@ -29,6 +29,9 @@ export class ThreeWorld{
   constructor(canvas){
     this.canvas=canvas;this.lost=false;this.ready=false;this.error=null;this.key='';this.kind='three';
     this.renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:true,powerPreference:'high-performance'});
+    const gl=this.renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererName=debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+    this.software=/swiftshader|llvmpipe|software/i.test(rendererName||'');
     this.renderer.outputColorSpace=T.SRGBColorSpace;
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
     this.renderer.setClearColor('#9aaf8c');
@@ -47,7 +50,12 @@ export class ThreeWorld{
     canvas.addEventListener('webglcontextrestored',()=>{this.lost=false;this.key='';});
     loadModels().then(library=>{
       this.library=library;
-      for(const name of VEHICLE_NAMES)this.vehicles.set(name,new Instances(this.scene,library,name,8192));
+      const c=document.createElement('canvas');c.width=32;c.height=64;const ctx=c.getContext('2d');
+      ctx.fillStyle='#eeeeee';ctx.beginPath();ctx.roundRect(3,2,26,60,7);ctx.fill();ctx.fillStyle='#71818a';ctx.fillRect(7,13,18,9);ctx.fillRect(7,43,18,8);
+      const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;
+      const shape=new T.PlaneGeometry(1,1);shape.rotateX(-Math.PI/2);
+      library.set('vehicle-lod',[{geometry:shape,material:new T.MeshBasicMaterial({map:texture,alphaTest:.45,side:T.DoubleSide})}]);
+      for(const name of [...VEHICLE_NAMES,'vehicle-lod'])this.vehicles.set(name,new Instances(this.scene,library,name,8192,name!=='vehicle-lod'));
       this.ready=true;this.key='';
     }).catch(error=>{this.error=String(error);console.error('Three.js local model loading failed:',error);});
   }
@@ -70,7 +78,7 @@ export class ThreeWorld{
     if(!this.ready)return;
     const nodes=new Map(s.nodes.map(n=>[n.id,n]));
     const groups=new Map();
-    const add=(name,p)=>{if(!groups.has(name))groups.set(name,[]);groups.get(name).push(p);};
+    const add=(name,p)=>{const key=name+':'+Math.floor(p.x/1000)+':'+Math.floor(p.y/1000);if(!groups.has(key))groups.set(key,{name,items:[]});groups.get(key).items.push(p);};
     for(const t of trees)add(t.variant,{x:t.x,y:t.y,z:t.z,angle:t.angle,w:t.r*2,h:t.h,l:t.r*2});
     for(const b of s.buildings){
       const n=nodes.get(b.node);if(!n)continue;
@@ -81,15 +89,18 @@ export class ThreeWorld{
       const angle=Math.PI/2-Math.atan2(n.y-b.y,n.x-b.x);
       add(name,{x:b.x,y:b.y,z:.2,angle,w,h,l});
     }
-    for(const [name,items] of groups){
-      const b=new Instances(this.scene,this.library,name,Math.max(1,items.length));this.staticInstances.set(name,b);
+    for(const [key,{name,items}] of groups){
+      const b=new Instances(this.scene,this.library,name,Math.max(1,items.length),true,true);this.staticInstances.set(key,b);
       for(const p of items)this.instance(b,p.x,p.y,p.z,p.angle,p.w,p.h,p.l);
       b.end();
     }
   }
   draw(s,R,now){
     if(this.lost)return false;
-    const {w,h}=R,dpr=Math.min(1.5,R.dpr),zoom=R.cam.zoom;
+    const {w,h}=R,dpr=this.software?Math.min(.65,R.dpr):Math.min(1.5,R.dpr),zoom=R.cam.zoom;
+    // Software rasterizers are a fallback, not a hardware benchmark. Avoid flooding their compositor.
+    if(this.software&&this.lastDraw!==undefined&&now-this.lastDraw<85&&this.ready)return true;
+    this.lastDraw=now;
     if(this.w!==w||this.h!==h||this.dpr!==dpr){this.w=w;this.h=h;this.dpr=dpr;this.renderer.setPixelRatio(dpr);this.renderer.setSize(w,h,false);}
     this.update(s,R.layer);
     const a=R.cam.angle,tilt=R.tilt,si=Math.sin(tilt),co=Math.cos(tilt),sa=Math.sin(a),ca=Math.cos(a),camera=this.camera;
@@ -97,7 +108,7 @@ export class ThreeWorld{
     camera.position.set(R.cam.x+sa*si*6000,co*6000,R.cam.y+ca*si*6000);
     camera.up.set(-sa*co,si,-ca*co);camera.lookAt(R.cam.x,0,R.cam.y);camera.updateProjectionMatrix();
     // Local soft shadows only at useful detail distances. Far overview uses the ambient pass.
-    const shadow=zoom>.55;
+    const shadow=zoom>.85&&!this.software;
     this.renderer.shadowMap.enabled=shadow;
     this.sun.castShadow=shadow;
     this.sun.target.position.set(R.cam.x,0,R.cam.y);
@@ -119,14 +130,16 @@ export class ThreeWorld{
         if(Math.abs(x-R.cam.x)>reachX||Math.abs(y-R.cam.y)>reachY)continue;
         let angle=v.angle||0;if(close&&Number.isFinite(o.angle))angle=o.angle+Math.atan2(Math.sin(angle-o.angle),Math.cos(angle-o.angle))*ratio;
         const train=['rail','metro','freight'].includes(v.kind),name=train?(v.kind==='rail'?'train':v.kind):v.kind==='car'?(v.id%4===0?'suv':'car'):v.kind;
-        const b=this.vehicles.get(name);if(!b)continue;
+        const low=zoom<.48&&!train&&R.follow!==v.id&&R.selected?.id!==v.id;
+        const b=this.vehicles.get(low?'vehicle-lod':name);if(!b)continue;
         const r=roads.get(Number(v.edge?.split(':')[0])),t=r?(v.edge.split(':')[1]==='-1'?1-v.pos/r.len:v.pos/r.len):0;
         let z=r?roadElevation(r,s,clamp(t||0,0,1)):Math.max(.2,(v.z||0)*6+.2);
         if(r?.kind==='tunnel'||v.z<0)z=.2;
         const l=train?12:v.kind==='bus'?12:v.kind==='truck'?10:5.7,ww=train?3.6:v.kind==='car'?2.8:3.8,hh=train?3.8:v.kind==='car'?1.9:3.1;
         for(let j=0;j<(train?3:1);j++){
           const d=train?(j-1)*13:0;
-          this.instance(b,x+d*Math.cos(angle),y+d*Math.sin(angle),z,Math.PI/2-angle,ww,hh,l,v.kind==='car'?colors[v.id%colors.length]:null);
+          const tint=v.kind==='car'?colors[v.id%colors.length]:low?(v.kind==='truck'?new T.Color('#d7b079'):new T.Color('#69b3d1')):null;
+          this.instance(b,x+d*Math.cos(angle),y+d*Math.sin(angle),z+(low?.25:0),Math.PI/2-angle,ww,hh,l,tint);
         }
       }
       for(const b of this.vehicles.values())b.end();

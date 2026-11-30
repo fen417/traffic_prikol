@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
+ page.setDefaultTimeout(60000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.on('console',e=>{if(e.type()==='error'&&!e.location().url.includes('favicon'))errors.push(e.text())});
  await page.goto('http://127.0.0.1:8000/?test=1');
@@ -13,8 +14,8 @@ try{
  await page.waitForTimeout(700);
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'native 3D context');
  await page.screenshot({path:'artifacts/overview.png'});
- await page.mouse.move(720,450);await page.mouse.wheel(0,-650);await page.waitForTimeout(400);await page.screenshot({path:'artifacts/detail.png'});
- await page.mouse.wheel(0,650);
+ await page.mouse.move(720,450);await page.mouse.wheel(0,-650);await page.waitForTimeout(650);await page.screenshot({path:'artifacts/detail.png',timeout:60000});
+ await page.mouse.wheel(0,650);await page.waitForTimeout(650);
  await page.locator('[data-cat=traffic]').click();await page.locator('[data-tool=info]').click();await page.locator('[data-cat=road]').click();
  const before=await page.evaluate(()=>window.__gameTest.state().roads.length);
  await page.evaluate(()=>{let g=window.__gameTest,s=g.state(),a=s.towns[0],b=s.towns[1];g.send('build',{a,b,type:2,z:0})});

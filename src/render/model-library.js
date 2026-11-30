@@ -35,12 +35,12 @@ export async function loadModels(){
 }
 // Instancing keeps the number of draws dependent on model types, not vehicle count.
 export class Instances{
-  constructor(scene,library,name,capacity,shadows=true){
-    this.count=0;this.capacity=capacity;this.scene=scene;this.meshes=[];
+  constructor(scene,library,name,capacity,shadows=true,staticBatch=false){
+    this.count=0;this.capacity=capacity;this.scene=scene;this.meshes=[];this.staticBatch=staticBatch;
     for(const {geometry,material} of library.get(name)){
       const mesh=new T.InstancedMesh(geometry,material,capacity);
-      mesh.count=0;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.castShadow=shadows;mesh.receiveShadow=true;
-      mesh.frustumCulled=false;scene.add(mesh);this.meshes.push(mesh);
+      mesh.count=0;mesh.instanceMatrix.setUsage(staticBatch?T.StaticDrawUsage:T.DynamicDrawUsage);mesh.castShadow=shadows;mesh.receiveShadow=true;
+      mesh.frustumCulled=staticBatch;scene.add(mesh);this.meshes.push(mesh);
     }
   }
   begin(){this.count=0;}
@@ -49,6 +49,6 @@ export class Instances{
     for(const m of this.meshes){m.setMatrixAt(this.count,matrix);if(tint)m.setColorAt(this.count,tint);}
     this.count++;
   }
-  end(){for(const m of this.meshes){m.count=this.count;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;}}
+  end(){for(const m of this.meshes){m.count=this.count;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;if(this.staticBatch)m.computeBoundingSphere();}}
   dispose(){for(const m of this.meshes){this.scene.remove(m);m.dispose();}}
 }
