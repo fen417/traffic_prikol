@@ -1,3 +1,4 @@
+import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary} from './fleet.js';
 import {
   clamp,dist,lerp,length,at,projection,intersect,inside
 } from './geometry.js';
@@ -82,7 +83,7 @@ export function engineFactory(C){
   }
  function initial(seed=417,mode="campaign",challenge=0,difficulty="normal",mapSize=3600){
     let s={
-      version:2,world:{
+      version:3,world:{
         width:mapSize===18000&&!['challenge','training'].includes(mode)?18000:C.width,height:mapSize===18000&&!["challenge","training"].includes(mode)?18000:C.height
       },seed:seed>>>0,rng:seed>>>0,nextId:1,mode,difficulty,challenge,time:0,cash:mode==="challenge"?24000:C.startCash,stage:mode==="sandbox"?8:1,nodes:[],roads:[],buildings:[],towns:[],vehicles:[],lines:[],terrain:[],stats:{
         trips:0,crossTownTrips:0,goods:0,income:0,expense:0,lost:0,wait:0,distance:0,smooth:0,slow:0,detours:0,spawned:0,transit:0,gridlocks:0,peak:0,loanPaid:0
@@ -130,6 +131,7 @@ export function engineFactory(C){
       }
     }
  s.towns[0].connected=true;
+    ensurePrivateFleet(s);
     return s
   }
  function bounds(s){
@@ -520,32 +522,62 @@ export function engineFactory(C){
   }
  function recalc(s,g,old){
     let lost=0;
-    for(let v of s.vehicles.slice()){
-      let e=g.edges.get(v.edge);
-      if(!e||!laneAllowed(g,e,v.kind)){
-        lost++;
-        s.vehicles=s.vehicles.filter(x=>x.id!==v.id);
-        continue
-      }if(old){
-        let oldE=old.edges.get(v.edge);
-        if(oldE&&oldE.len>e.len+1&&v.pos>e.len){
-          lost++;
-          s.vehicles=s.vehicles.filter(x=>x.id!==v.id);
-          continue
+    const active=[];
+    const bs=new Map(s.buildings.map(b=>[b.id,b]));
+    // Reattach a car to a split/rebuilt lane only if the old position and heading match.
+    function relocate(v,p){
+      if(!p)return null;
+      let best=null;
+      for(const e of g.edges.values()){
+        if(e.z!==p.z||!laneAllowed(g,e,v.kind))continue;
+        let along=0;
+        for(let i=1;i<e.p.length;i++){
+          const x=e.p[i-1],y=e.p[i],q=projection(p,x,y),l=dist(x,y);
+          const angle=Math.atan2(y.y-x.y,y.x-x.x);
+          if(q.d<2.1&&Math.cos(angle-p.angle)>.7&&(!best||q.d<best.d)){
+            const pos=along+q.t*l;
+            if(!active.some(w=>w.edge===e.key&&Math.abs(w.pos-pos)<15)&&
+               !s.vehicles.some(w=>w.id!==v.id&&w.edge===e.key&&Math.abs(w.pos-pos)<15))
+              best={edge:e,pos,d:q.d};
+          }
+          along+=l;
         }
-      }let p=route(g,e.b,v.goal,v.kind,e);
-      if(p===null){
-        lost++;
-        s.vehicles=s.vehicles.filter(x=>x.id!==v.id)
-      }else{
-        v.path=[v.edge,...p];
-        v.index=0;
-        v.pos=Math.min(v.pos,e.len-.1)
       }
-    }s.stats.lost+=lost;
+      return best;
+    }
+    const candidates=[...s.vehicles];
+    for(const b of s.buildings)for(const a of b.fleet||[])if(a.state==='stranded'&&a.stranded)candidates.push(a.stranded);
+    for(const v of candidates){
+      const a=fleetAgent(s,v.fleetId);
+      if(v.fleetId&&!a){lost++;continue;}
+      if(a&&!bs.has(v.destination)){
+        v.destination=a.owner;v.goal=bs.get(a.owner).node;v.purpose='return';
+      }
+      let e=g.edges.get(v.edge),oldE=old?.edges.get(v.edge),p;
+      if(a?.state==='stranded')p=v.center||v;
+      else if(oldE)p={...at(oldE.p,v.pos),z:oldE.z};
+      const changed=oldE&&e&&(oldE.a!==e.a||oldE.b!==e.b||Math.abs(oldE.len-e.len)>1e-3);
+      if(!e||changed||!laneAllowed(g,e,v.kind)||a?.state==='stranded'){
+        const match=relocate(v,p);
+        if(match){e=match.edge;v.edge=e.key;v.pos=Math.min(match.pos,e.len);}
+        else if(a&&p){
+          a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true};
+          continue;
+        }else{lost++;continue;}
+      }
+      const path=route(g,e.b,v.goal,v.kind,e);
+      // No route: stay on the road and wait at its end for construction.
+      if(path===null&&!a){lost++;continue;}
+      v.path=[v.edge,...(path||[])];v.index=0;v.blocked=path===null;
+      v.pos=Math.min(v.pos,e.len);
+      if(a){a.state='driving';delete a.stranded;}
+      active.push(v);
+    }
+    s.vehicles=active;
+    s.stats.lost+=lost;
     let seen=connected(g,s),root=s.towns[0]?.center;
     for(let t of s.towns)t.connected=seen.has(t.center)&&route(g,root,t.center,'car')!==null&&route(g,t.center,root,'car')!==null;
-    return lost
+    return lost;
   }
  function signalOK(s,g,e,next){
     let n=g.ns.get(e.b);
@@ -563,33 +595,47 @@ export function engineFactory(C){
       time-=p.duration+3
     }return false
   }
- function trip(s,g,b,loads){
-    let k=b.kind==="industry"||b.kind==="warehouse"?"truck":"car";
-    let options=s.buildings.filter(x=>x.id!==b.id&&(k==="truck"?["shop","industry","warehouse"].includes(x.kind):x.kind!=="warehouse"));
-    if(!options.length)return;
-    let cross=options.filter(x=>x.town!==b.town),goal=(cross.length&&random(s)<(s.mode==="challenge"||s.mode==="training"?.88:.48)?cross:options);
-    goal=goal[Math.floor(random(s)*goal.length)];
-    if(!goal)return;
-    let p=route(g,b.node,goal.node,k,null,loads);
-    let q={
-      id:s.nextTrip++,kind:k,goal:goal.node,destination:goal.id,path:p,created:s.time
-    };
-    let plan=transitPlan(s,g,b,goal,k,route,p);
-    if(plan&&random(s)<.85)queueTransit(s,{
-      ...q,origin:b.id
-    },plan);
-    else b.queue.push(q);
-    b.lastSpawn=s.time;
-    b.generated??=[];
-    b.generated.push({
-      time:s.time,kind:k
-    });
-    while(b.generated.length&&b.generated[0].time<s.time-60)b.generated.shift();
-    b.destinationCounts[goal.id]=(b.destinationCounts[goal.id]||0)+1;
-    goal.originCounts[b.id]=(goal.originCounts[b.id]||0)+1;
-    if(b.queue.length>150)b.queue.length=150
+ function scheduleTrips(s,g,loads) {
+    const byId=new Map(s.buildings.map(b=>[b.id,b]));
+    const offices=s.buildings.filter(b=>b.kind==='office');
+    const shops=s.buildings.filter(b=>b.kind==='shop');
+    const clients=s.buildings.filter(b=>['shop','industry','warehouse'].includes(b.kind));
+    const hour=(7+s.time/60)%24;
+    for(const owner of s.buildings)for(const a of owner.fleet||[]){
+      if(a.state!=='parked'||a.ready>s.time)continue;
+      const b=byId.get(a.location);
+      if(!b)continue;
+      let goal,purpose;
+      if(a.location!==a.owner){goal=owner;purpose='return';}
+      else{
+        purpose=a.kind==='truck'?'delivery':(hour>=6&&hour<16&&random(s)<.75?'work':'shop');
+        let candidates=(purpose==='work'?offices:purpose==='shop'?shops:clients).filter(x=>x.id!==b.id);
+        if(!candidates.length){a.ready=s.time+20;continue;}
+        const cross=candidates.filter(x=>x.town!==b.town);
+        if(cross.length&&random(s)<(s.mode==='challenge'||s.mode==='training'?.9:.6))candidates=cross;
+        goal=candidates[Math.floor(random(s)*candidates.length)];
+        a.purpose=purpose;
+      }
+      const p=route(g,b.node,goal.node,a.kind,null,loads);
+      const q={id:s.nextTrip++,fleetId:a.id,kind:a.kind,goal:goal.node,destination:goal.id,
+        origin:b.id,purpose,path:p,created:s.time};
+      const plan=transitPlan(s,g,b,goal,a.kind,route,p);
+      const mustTransit=a.carAt!==b.id;
+      if(plan&&(mustTransit||random(s)<.65)){queueTransit(s,q,plan);a.state='transit';}
+      else if(mustTransit){a.ready=s.time+10;continue;}
+      else{b.queue.push(q);a.state='queued';}
+      b.lastSpawn=s.time;
+      b.generated??=[];
+      b.generated.push({time:s.time,kind:a.kind});
+      while(b.generated.length&&b.generated[0].time<s.time-60)b.generated.shift();
+      b.destinationCounts[goal.id]=(b.destinationCounts[goal.id]||0)+1;
+      goal.originCounts[b.id]=(goal.originCounts[b.id]||0)+1;
+    }
   }
  function addVehicle(s,g,b,q,loads){
+    const agent=fleetAgent(s,q.fleetId);
+    if(!agent||agent.state!=='queued')return true;
+    if(agent.carAt!==b.id){agent.state='parked';agent.ready=s.time+10;return true;}
     let p=q.path;
     if(!p||!p.length){
       if(q.retry&&q.retry>s.time)return false;
@@ -601,6 +647,7 @@ export function engineFactory(C){
         return false
       }if(!p.length){
         s.stats.trips++;
+        completePrivateTrip(s,q);
         return true
       }
     }let e=g.edges.get(p[0]);
@@ -609,8 +656,9 @@ export function engineFactory(C){
       return false
     }if((loads.get(e.key)||0)>0&&s.vehicles.some(v=>v.edge===e.key&&v.pos<15))return false;
     let v={
-      id:id(s),edge:e.key,path:p,index:0,pos:0,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
+      id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:0,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
     };
+    agent.state='driving';
     s.vehicles.push(v);
     loads.set(e.key,(loads.get(e.key)||0)+1);
     s.stats.spawned++;
@@ -621,13 +669,14 @@ export function engineFactory(C){
     if(v.line){
       finishBus(s,v,C);
       return
-    }let reward=v.kind==="truck"?C.truckReward:C.tripReward;
+    }completePrivateTrip(s,v);
+    let reward=v.purpose==='return'?Math.round(C.tripReward*.5):v.kind==="truck"?C.truckReward:C.tripReward;
     s.cash+=reward;
     s.stats.income+=reward;
     s.stats.trips++;
     let origin=s.buildings.find(b=>b.id===v.origin),destination=s.buildings.find(b=>b.id===v.destination);
     if(origin&&destination&&origin.town!==destination.town)s.stats.crossTownTrips=(s.stats.crossTownTrips||0)+1;
-    if(v.kind==="truck")s.stats.goods++;
+    if(v.kind==="truck"&&v.purpose!=="return")s.stats.goods++;
     s.stats.wait+=v.wait;
     s.stats.distance+=v.travel;
     if(v.direct>0&&v.travel>v.direct*2)s.stats.detours++;
@@ -665,7 +714,7 @@ export function engineFactory(C){
  function metrics(s,g){
     let base=s.history.filter(p=>p.time<=s.time-60).at(-1),rateTime=Math.min(60,Math.max(1,s.time-(base?.time||0))),q=s.buildings.reduce((a,b)=>a+b.queue.length,0),active=s.vehicles.length,avg=active?s.vehicles.reduce((a,v)=>a+v.speed,0)/active*3.6:0;
     return {
-      cash:Math.round(s.cash),income:Math.round(s.stats.income),expense:Math.round(s.stats.expense),profit:Math.round(s.stats.income-s.stats.expense),incomeRate:Math.round((s.stats.income-(base?.income||0))*60/rateTime),expenseRate:Math.round((s.stats.expense-(base?.expense||0))*60/rateTime),trips:s.stats.trips,crossTownTrips:s.stats.crossTownTrips||0,goods:s.stats.goods,passengers:s.stats.transit,vehicles:active,cars:s.vehicles.filter(v=>v.kind==="car").length,trucks:s.vehicles.filter(v=>v.kind==="truck").length,buses:s.vehicles.filter(v=>v.kind==="bus").length,queue:q,avgSpeed:+avg.toFixed(1),avgWait:+(s.stats.wait/Math.max(1,s.stats.trips)).toFixed(1),distance:Math.round(s.stats.distance/1000),smooth:s.stats.smooth,slow:s.stats.slow,detours:s.stats.detours,lost:s.stats.lost,roads:s.roads.length,roadKm:+(Array.from(g.edges.values()).filter(e=>e.l===0&&e.d===1).reduce((a,e)=>a+e.len,0)/1000).toFixed(2),nodes:s.nodes.length,buildings:s.buildings.length,towns:s.towns.length,connected:s.towns.filter(t=>t.connected).length,overload:s.buildings.filter(b=>b.overload>0).length,loan:Math.round(s.loan),stage:s.stage,throughput:+(s.stats.trips/Math.max(1,s.time)*60).toFixed(1),peak:s.stats.peak,lines:s.lines.length,gridlocks:s.stats.gridlocks,activeGridlocks:(s.gridlockKeys||[]).length,railVehicles:trainPositions(s).length,transfers:ensureTransit(s).transfers,transitWaiting:ensureTransit(s).waiting.length,railKm:+(ensureTransit(s).tracks.reduce((a,t)=>a+t.len,0)/1000).toFixed(2),freightRail:ensureTransit(s).delivered
+      ...fleetSummary(s),cash:Math.round(s.cash),income:Math.round(s.stats.income),expense:Math.round(s.stats.expense),profit:Math.round(s.stats.income-s.stats.expense),incomeRate:Math.round((s.stats.income-(base?.income||0))*60/rateTime),expenseRate:Math.round((s.stats.expense-(base?.expense||0))*60/rateTime),trips:s.stats.trips,crossTownTrips:s.stats.crossTownTrips||0,goods:s.stats.goods,passengers:s.stats.transit,vehicles:active,cars:s.vehicles.filter(v=>v.kind==="car").length,trucks:s.vehicles.filter(v=>v.kind==="truck").length,buses:s.vehicles.filter(v=>v.kind==="bus").length,queue:q,avgSpeed:+avg.toFixed(1),avgWait:+(s.stats.wait/Math.max(1,s.stats.trips)).toFixed(1),distance:Math.round(s.stats.distance/1000),smooth:s.stats.smooth,slow:s.stats.slow,detours:s.stats.detours,lost:s.stats.lost,roads:s.roads.length,roadKm:+(Array.from(g.edges.values()).filter(e=>e.l===0&&e.d===1).reduce((a,e)=>a+e.len,0)/1000).toFixed(2),nodes:s.nodes.length,buildings:s.buildings.length,towns:s.towns.length,connected:s.towns.filter(t=>t.connected).length,overload:s.buildings.filter(b=>b.overload>0).length,loan:Math.round(s.loan),stage:s.stage,throughput:+(s.stats.trips/Math.max(1,s.time)*60).toFixed(1),peak:s.stats.peak,lines:s.lines.length,gridlocks:s.stats.gridlocks,activeGridlocks:(s.gridlockKeys||[]).length,railVehicles:trainPositions(s).length,transfers:ensureTransit(s).transfers,transitWaiting:ensureTransit(s).waiting.length,railKm:+(ensureTransit(s).tracks.reduce((a,t)=>a+t.len,0)/1000).toFixed(2),freightRail:ensureTransit(s).delivered
     }
   }
  function mobil(s,g,groups){
@@ -743,7 +792,8 @@ export function engineFactory(C){
       i<vs.length;
       i++){
         let v=vs[i],front=vs[i-1],next=g.edges.get(v.path[v.index+1]),limit=e.speed*(v.kind==="truck"?.82:1),gap=front?Math.max(.15,front.pos-v.pos-(front.kind==="truck"?12:6)):Infinity;
-        let stop=false;
+        let stop=!!v.blocked;
+        if(stop)gap=Math.min(gap,Math.max(.15,e.len-v.pos-1.8));
         if(next){
           let n=g.ns.get(e.b),merge=n.merge?.[next.road]||0;
           let waiting=(groups.get(next.key)||[]).some(n=>n.pos<13+merge&&!done.has(n.id));
@@ -761,7 +811,7 @@ export function engineFactory(C){
         v.pos+=delta;
         v.travel+=delta;
         if(v.speed<1)v.wait+=dt;
-        if(v.pos>=e.len-.1&&!stop){
+        if(v.pos>=e.len-.1&&!stop&&!v.blocked){
           if(next){
             v.edge=next.key;
             v.index++;
@@ -785,28 +835,24 @@ export function engineFactory(C){
     s.growClock+=dt;
     s.townClock+=dt;
     s.historyClock+=dt;
-    let hour=(7+s.time/60)%24,peak=hour>=7&&hour<10||hour>=16&&hour<19?1.25:hour<6||hour>=22?.55:1;
-    let interval=C.spawnInterval*(s.difficulty==="easy"?1.55:s.difficulty==="hard"?.72:1)/peak/Math.max(1,s.buildings.length/25);
-    while(s.spawnClock>=interval){
-      s.spawnClock-=interval;
-      if(s.buildings.length){
-        let b=s.buildings[Math.floor(random(s)*s.buildings.length)];
-        trip(s,g,b,loads);
-        if(b.level>1&&random(s)<(b.level-1)*.25)trip(s,g,b,loads);
-        if(s.mode==="challenge"||s.mode==="training")trip(s,g,s.buildings[Math.floor(random(s)*s.buildings.length)],loads)
-      }
-    }for(let b of s.buildings){
-      if(b.queue.length&&s.vehicles.length<C.maxVehicles){
-        let q=b.queue[0];
-        if(addVehicle(s,g,b,q,loads))b.queue.shift()
-      }if(b.queue.length>C.queueLimit)b.overload+=dt;
-      else b.overload=Math.max(0,b.overload-dt*2);
-      if(s.mode==="campaign"&&b.overload>C.overloadTime){
-        s.failed="Перегрузка здания";
-        s.paused=true
-      }
+    if(s.spawnClock>=1){
+      s.spawnClock%=1;
+      ensurePrivateFleet(s);
+      scheduleTrips(s,g,loads);
     }
- if(s.mode==="campaign"){
+    for(const b of s.buildings){
+      for(let i=0;i<b.queue.length&&s.vehicles.length<C.maxVehicles;){
+        if(addVehicle(s,g,b,b.queue[i],loads))b.queue.splice(i,1);
+        else i++;
+      }
+      const capacity=Math.max(1,(b.fleet||[]).length);
+      // Only sustained outgoing demand can trigger an overload, not cars parked at work.
+      const waiting=b.queue.filter(q=>fleetAgent(s,q.fleetId)?.owner===b.id).length;
+      if(waiting>Math.max(2,capacity*.7))b.overload+=dt;
+      else b.overload=Math.max(0,b.overload-dt*2);
+      if(s.mode==="campaign"&&b.overload>C.overloadTime){s.failed="Перегрузка здания";s.paused=true;}
+    }
+    if(s.mode==="campaign"){
       for(let t of s.towns){
         if(t.connected)t.remaining=C.disconnectTime*(s.difficulty==="easy"?1.7:s.difficulty==="hard"?.7:1);
         else t.remaining-=dt;
@@ -919,12 +965,12 @@ export function engineFactory(C){
     return {
       ...s,transit:{
         stations:tr.stations,tracks:tr.tracks
-      },bounds:bounds(s),trains,parkedBuses,crossingList,vehicles:positions,roads:s.roads.map(r=>({
+      },bounds:bounds(s),trains,parkedBuses,parkedCars:parkedPrivateCars(s),crossingList,vehicles:positions,roads:s.roads.map(r=>({
         ...r,points:g.geometry.get(r.id)?.p||[],len:g.geometry.get(r.id)?.len||0,load:load[r.id]||{
           n:0,slow:0,speed:0
         }
       })),metrics:metrics(s,g),buildings:s.buildings.map(b=>({
-        ...b,generated:undefined,rateCar:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='car').length,rateTruck:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='truck').length,queue:b.queue.length
+        ...b,fleet:undefined,fleetSize:(b.fleet||[]).length,generated:undefined,rateCar:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='car').length,rateTruck:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='truck').length,queue:b.queue.length
       })),history:includeHistory?s.history:undefined
     }
   }

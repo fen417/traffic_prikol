@@ -437,7 +437,7 @@ export class Renderer {
       }:best,null)
     }
  if(mode==='info'){
-      let v=s.vehicles.reduce((best,v)=>dist(v,p)<(best?.d??Math.min(17,tolerance))?{
+      let v=[...s.vehicles,...(s.parkedCars||[])].reduce((best,v)=>dist(v,p)<(best?.d??Math.min(17,tolerance))?{
         id:v.id,d:dist(v,p),kind:'vehicle'
       }:best,null);
       if(v)return v;
@@ -469,7 +469,7 @@ export class Renderer {
  draw(now){
     let c=this.ctx,s=this.state,z=this.cam.zoom;
     if(s&&this.follow){
-      let v=s.vehicles.find(v=>v.id===this.follow);
+      let v=[...s.vehicles,...(s.parkedCars||[])].find(v=>v.id===this.follow);
       if(v){
         this.cam.x+=(v.x-this.cam.x)*.12;
         this.cam.y+=(v.y-this.cam.y)*.12
@@ -562,7 +562,7 @@ export class Renderer {
       }
     }
  let ratio=clamp((now-this.received)/100,0,1);
-    for(let v of [...s.vehicles,...(s.parkedBuses||[])]){
+    for(let v of [...s.vehicles,...(s.parkedCars||[]),...(s.parkedBuses||[])]){
       if(active3D&&!(this.selected?.kind==='vehicle'&&v.id===this.selected.id))continue;
       if(!this.visible(v))continue;
       let old=this.oldPositions.get(v.id);

@@ -6,7 +6,7 @@ const roadRestrictions=new Set(['all','bus','noBus','noCar','truck','noTruck']);
 const array=(v,max)=>Array.isArray(v)&&v.length<=max;
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 export function validateSave(raw,C){
-  if(!object(raw)||![1,2].includes(raw.version))throw Error('Неподдерживаемая версия сохранения');
+  if(!object(raw)||raw.version!==3)throw Error('Неподдерживаемая версия сохранения');
   let s=structuredClone(raw);
  const fail=(why)=>{
     throw Error('Некорректное сохранение: '+why)
@@ -46,11 +46,14 @@ export function validateSave(raw,C){
     t.remaining=finite(t.remaining)?t.remaining:C.disconnectTime;
     t.growth=finite(t.growth)?t.growth:0
   }
- let bs=new Set();
+ let bs=new Set(),fleetIds=new Set();
   for(let b of s.buildings){
     unique(b);
     bs.add(b.id);
     if(!pos(b)||!ns.has(b.node)||!ts.has(b.town)||!kinds.has(b.kind)||!array(b.queue,1000))fail('здание');
+    b.fleet??=[];
+    if(!array(b.fleet,100))fail('автопарк');
+    for(const a of b.fleet){if(!integer(a.id)||fleetIds.has(a.id)||ids.has(a.id)||a.owner!==b.id||!['car','truck'].includes(a.kind)||!['parked','queued','driving','transit','stranded'].includes(a.state)||!finite(a.ready))fail('машина автопарка');fleetIds.add(a.id);}
     b.generated=array(b.generated,3000)?b.generated:[];
     b.originCounts=object(b.originCounts)?b.originCounts:{
     };
@@ -112,9 +115,9 @@ export function validateSave(raw,C){
   s.stage=Math.max(1,Math.min(8,s.stage|0));
   s.speed=[1,2,4].includes(s.speed)?s.speed:1;
   s.nextTrip=integer(s.nextTrip)?s.nextTrip:1;
-  s.nextId=Math.max(s.nextId,...ids,0)+1;
+  s.nextId=Math.max(s.nextId,...ids,...fleetIds,0)+1;
   s.paused=true;
-  s.version=2;
+  s.version=3;
   s.unlocks=s.unlocks==='all'?'all':'stage';
   s.difficulty=['easy','normal','hard'].includes(s.difficulty)?s.difficulty:'normal';
   return s

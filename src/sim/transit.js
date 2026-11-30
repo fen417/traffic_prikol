@@ -1,3 +1,4 @@
+import {completePrivateTrip,fleetAgent} from './fleet.js';
 // Multimodal passenger and freight transport. Save-compatible extension of v1.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const near=(a,b,r)=>distance(a,b)<=r;
@@ -191,7 +192,8 @@ function arrive(s,l,f,stop,C){
       t.waiting.push(q);
       t.transfers++
     }else{
-      let reward=q.kind==='truck'?C.truckReward-1:C.tripReward*.5;
+      completePrivateTrip(s,q,true);
+      let reward=q.purpose==='return'?C.tripReward*.25:q.kind==='truck'?C.truckReward-1:C.tripReward*.5;
       let split=reward/q.legs.length;
       for(let e of q.legs){
         let line=s.lines.find(l=>l.id===e.line);
@@ -202,7 +204,7 @@ function arrive(s,l,f,stop,C){
       let ob=s.buildings.find(b=>b.id===q.origin),db=s.buildings.find(b=>b.id===q.destination);
       if(ob&&db&&ob.town!==db.town)s.stats.crossTownTrips=(s.stats.crossTownTrips||0)+1;
       s.stats.transit++;
-      if(q.kind==='truck'){
+      if(q.kind==='truck'&&q.purpose!=='return'){
         s.stats.goods++;
         t.delivered++
       }s.stats.wait+=Math.max(0,s.time-q.created);
@@ -220,11 +222,9 @@ export function finishBus(s,v,C){
   arrive(s,l,f,l.stops[f.stopIndex],C)
 }
 function recover(s,q){
-  let b=s.buildings.find(b=>b.id===q.origin);
-  if(b)b.queue.push({
-    id:q.id,kind:q.kind,goal:q.goal,destination:q.destination,path:null,created:q.created
-  });
-  else ensureTransit(s).abandoned++
+  const a=fleetAgent(s,q.fleetId);
+  if(!a){ensureTransit(s).abandoned++;return;}
+  a.state='parked';a.ready=s.time+10;
 }
 export function removeLine(s,id){
   let t=ensureTransit(s);

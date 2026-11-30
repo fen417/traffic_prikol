@@ -296,7 +296,7 @@ function railMesh(s,m,visible){
 const carColors=['#e8dfce','#b95b55','#629ab4','#d1b668','#657d80','#8b7da9','#69a58c'];
 function vehicleMesh(s,m,old,ratio,visible,cam,w,h){
   let roads=new Map(s.roads.map(r=>[r.id,r]));
-  for(let v of [...s.vehicles,...(s.parkedBuses||[]),...(s.trains||[])]){
+  for(let v of [...s.vehicles,...(s.parkedCars||[]),...(s.parkedBuses||[]),...(s.trains||[])]){
     if(!visible(v))continue;
     let o=old.get(v.id),x=o&&Math.hypot(v.x-o.x,v.y-o.y)<45?mix(o.x,v.x,ratio):v.x,y=o&&Math.hypot(v.x-o.x,v.y-o.y)<45?mix(o.y,v.y,ratio):v.y;
     if(Math.abs(x-cam.x)>w/cam.zoom+160||Math.abs(y-cam.y)>h/cam.zoom+160)continue;
