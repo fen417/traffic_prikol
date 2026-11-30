@@ -793,7 +793,7 @@ export function engineFactory(C){
       if(v.turn){
         const t=v.turn,next=g.edges.get(t.to);
         if(!next)continue;
-        v.speed=Math.min(8,Math.max(2,v.speed+dt*2));
+        v.speed=Math.min(13,Math.max(2,v.speed+dt*2));
         const before=t.progress,delta=Math.min(v.speed*dt,Math.max(0,t.len-t.progress));
         t.progress+=delta;
         const p=vehiclePoint(g,v,s.time);
@@ -831,7 +831,7 @@ export function engineFactory(C){
       if(prio==='stop'&&v.speed<.8)v.stopWait=(v.stopWait||0)+dt;
       const merge=n.merge?.[next.road]||0;
       const free=!(groups.get(next.key)||[]).some(w=>w.id!==v.id&&w.pos<next.entry+separation(v,w)+merge+1);
-      if(!free||reserved.has(e.b)||!signalOK(s,g,e,next)||(prio==='stop'&&(v.stopWait||0)<1))continue;
+      if(!free||!signalOK(s,g,e,next)||(prio==='stop'&&(v.stopWait||0)<1))continue;
       if(!physical.corridorFree(v,connector(g,e,next)))continue;
       if(!requests.has(e.b))requests.set(e.b,[]);
       requests.get(e.b).push({v,prio});
@@ -854,10 +854,10 @@ export function engineFactory(C){
         const next=g.edges.get(v.path[v.index+1]),remaining=Math.max(0,e.exit-v.pos);
         let limit=e.speed*(v.kind==='truck'?.82:1);
         let gap=front?Math.max(0,front.pos-v.pos-separation(v,front)):Infinity;
-        const permitted=next&&grants.get(e.b)===v.id&&!reserved.has(e.b);
+        const permitted=next&&grants.get(e.b)===v.id;
         const stop=v.blocked||(next&&!permitted);
         const hold=Math.min(8,(e.exit-e.entry)*.3),stopDist=Math.max(0,remaining-hold);
-        if(next||v.blocked)limit=Math.min(limit,Math.sqrt((stop?0:64)+6*(stop?stopDist:remaining))+.01);
+        if(next||v.blocked)limit=Math.min(limit,Math.sqrt((stop?0:169)+6*(stop?stopDist:remaining))+.01);
         if(stop)gap=Math.min(gap,stopDist);
         gap=Math.min(gap,crossingGap(g,e,v,trains));
         const desired=1.2+v.speed*.85+Math.max(0,v.speed*(v.speed-(front?.speed||0))/(2*Math.sqrt(2*3)));
@@ -878,7 +878,7 @@ export function engineFactory(C){
             if(!permitted)continue;
             const t=connector(g,e,next);
             if(!physical.corridorFree(v,t))continue;
-            v.pos=e.exit;v.turn={...t,progress:0};v.speed=Math.min(8,v.speed);
+            v.pos=e.exit;v.turn={...t,progress:0};v.speed=Math.min(13,v.speed);
             delete v.laneChange;reserved.add(e.b);physical.put(v,vehiclePoint(g,v,s.time));physical.reserve(v,v.turn);
           }else{done.add(v.id);finish(s,v);physical.remove(v.id);}
         }
