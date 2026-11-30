@@ -84,7 +84,7 @@ export function engineFactory(C){
   }
  function initial(seed=417,mode="campaign",challenge=0,difficulty="normal",mapSize=3600){
     let s={
-      version:3,world:{
+      version:3,trafficModel:2,world:{
         width:mapSize===18000&&!['challenge','training'].includes(mode)?18000:C.width,height:mapSize===18000&&!["challenge","training"].includes(mode)?18000:C.height
       },seed:seed>>>0,rng:seed>>>0,nextId:1,mode,difficulty,challenge,time:0,cash:mode==="challenge"?24000:C.startCash,stage:mode==="sandbox"?8:1,nodes:[],roads:[],buildings:[],towns:[],vehicles:[],lines:[],terrain:[],stats:{
         trips:0,crossTownTrips:0,goods:0,income:0,expense:0,lost:0,wait:0,distance:0,smooth:0,slow:0,detours:0,spawned:0,transit:0,gridlocks:0,peak:0,loanPaid:0
@@ -535,7 +535,8 @@ export function engineFactory(C){
         if(e.z!==p.z||!laneAllowed(g,e,v.kind))continue;
         let along=0;
         for(let i=1;i<e.p.length;i++){
-          const x=e.p[i-1],y=e.p[i],q=projection(p,x,y),l=dist(x,y);
+          const l=dist(e.p[i-1],e.p[i]);
+          const x=lanePoint(e,along),y=lanePoint(e,along+l),q=projection(p,x,y);
           const angle=Math.atan2(y.y-x.y,y.x-x.x);
           if(q.d<2.1&&Math.cos(angle-p.angle)>.7&&(!best||q.d<best.d)){
             const pos=along+q.t*l;
@@ -561,13 +562,13 @@ export function engineFactory(C){
         const t=v.turn,next=g.edges.get(t.to);
         if(e&&next&&Math.abs(e.exit-v.pos)<.1&&Math.abs(next.entry-t.entry)<.1&&turnOK(g,e,next,v.kind)){
           const rest=route(g,next.b,v.goal,v.kind,next);
-          if(rest!==null){v.path=[e.key,next.key,...rest];v.index=0;active.push(v);continue;}
+          v.path=[e.key,next.key,...(rest||[])];v.index=0;v.blockedAfterTurn=rest===null;active.push(v);continue;
         }
         p={...at(t.points,t.progress),z:t.z};delete v.turn;delete v.clearNode;delete v.laneChange;
         if(a){a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true};continue;}
       }
       if(a?.state==='stranded')p=v.center||v;
-      else if(oldE)p={...at(oldE.p,v.pos),z:oldE.z};
+      else if(oldE)p=vehiclePoint(old,v,s.time);
       const changed=oldE&&e&&(oldE.a!==e.a||oldE.b!==e.b||Math.abs(oldE.len-e.len)>1e-3);
       if(!e||changed||!laneAllowed(g,e,v.kind)||a?.state==='stranded'){
         const match=relocate(v,p);
@@ -645,7 +646,7 @@ export function engineFactory(C){
       goal.originCounts[b.id]=(goal.originCounts[b.id]||0)+1;
     }
   }
- function addVehicle(s,g,b,q,loads){
+ function addVehicle(s,g,b,q,loads,physical){
     const agent=fleetAgent(s,q.fleetId);
     if(!agent||agent.state!=='queued')return true;
     if(agent.carAt!==b.id){agent.state='parked';agent.ready=s.time+10;return true;}
@@ -668,12 +669,13 @@ export function engineFactory(C){
       q.path=null;
       return false
     }if(s.vehicles.some(v=>(v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+16||v.turn?.to===e.key||v.turn?.node===e.a))return false;
-    if(!occupancyIndex(g,s.vehicles,s.time).free({id:agent.id,kind:q.kind},lanePoint(e,e.entry)))return false;
+    if(!physical.free({id:agent.id,kind:q.kind},lanePoint(e,e.entry)))return false;
     let v={
       id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:e.entry,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
     };
     agent.state='driving';
     s.vehicles.push(v);
+    physical.put(v,lanePoint(e,e.entry));
     loads.set(e.key,(loads.get(e.key)||0)+1);
     s.stats.spawned++;
     b.unreachable=0;
@@ -802,6 +804,7 @@ export function engineFactory(C){
         reserved.add(t.node);
         if(t.progress>=t.len-1e-6){
           v.edge=t.to;v.index++;v.pos=t.entry;v.stopWait=0;
+          v.blocked=!!v.blockedAfterTurn;delete v.blockedAfterTurn;
           v.clearNode=t.node;delete v.turn;delete v.junctionWaitSince;v.justTurned=true;
         }
       }
@@ -898,7 +901,7 @@ export function engineFactory(C){
     }
     for(const b of s.buildings){
       for(let i=0;i<b.queue.length&&s.vehicles.length<C.maxVehicles;){
-        if(addVehicle(s,g,b,b.queue[i],loads))b.queue.splice(i,1);
+        if(addVehicle(s,g,b,b.queue[i],loads,physical))b.queue.splice(i,1);
         else i++;
       }
       const capacity=Math.max(1,(b.fleet||[]).length);
@@ -923,9 +926,9 @@ export function engineFactory(C){
       s.stage=Math.min(8,Math.max(s.stage,stage));
       if(s.growClock>=C.growthInterval){
         s.growClock=0;
-        grow(s);
+        const previous=g;grow(s);
         g=graph(s);
-        recalc(s,g)
+        recalc(s,g,previous)
       }if(s.townClock>=C.townInterval&&s.towns.length<12){
         s.townClock=0;
         for(let attempt=0;
@@ -939,9 +942,9 @@ export function engineFactory(C){
           },t))&&terrainCost(s,t,{
             x,y
           },0,type(1)).cost<Math.max(0,s.cash)*.7){
-            addTown(s,x,y,"Посёлок "+(s.towns.length+1));
+            const previous=g;addTown(s,x,y,"Посёлок "+(s.towns.length+1));
             g=graph(s);
-            recalc(s,g);
+            recalc(s,g,previous);
             break
           }
         }

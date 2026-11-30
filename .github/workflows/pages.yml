@@ -1,6 +1,8 @@
 name: Browser and simulation checks
 on:
   push:
+    branches: [main, experiment/junction-geometry]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:

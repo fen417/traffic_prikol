@@ -118,6 +118,34 @@ export function validateSave(raw,C){
   s.nextId=Math.max(s.nextId,...ids,...fleetIds,0)+1;
   s.paused=true;
   s.version=3;
+  // The previous v3 traffic model had no stop lines or continuous turn geometry.
+  // Requeue road journeys once rather than clamping several bodies onto the same new lane position.
+  if(s.trafficModel!==2){
+    const byBuilding=new Map(s.buildings.map(b=>[b.id,b]));
+    const byAgent=new Map(s.buildings.flatMap(b=>(b.fleet||[]).map(a=>[a.id,a])));
+    const queued=new Set(s.buildings.flatMap(b=>b.queue.map(q=>q.fleetId)));
+    for(const car of s.vehicles){
+      const agent=byAgent.get(car.fleetId);
+      if(!agent)continue;
+      const from=byBuilding.get(agent.carAt)||byBuilding.get(car.origin)||byBuilding.get(agent.owner);
+      const to=byBuilding.get(car.destination);
+      agent.location=from.id;agent.carAt=from.id;
+      if(to&&from.id!==to.id&&!queued.has(agent.id)){
+        from.queue.push({id:s.nextTrip++,fleetId:agent.id,origin:from.id,destination:to.id,goal:to.node,
+          kind:agent.kind,purpose:car.purpose||'return',path:null,retry:0,created:s.time});
+        agent.state='queued';queued.add(agent.id);
+      }else if(queued.has(agent.id))agent.state='queued';
+      else{agent.state='parked';agent.ready=s.time+1;}
+    }
+    for(const f of s.transit.fleet){
+      if(s.lines.find(l=>l.id===f.line)?.kind==='bus'){f.running=false;f.ready=s.time+1;}
+    }
+    s.vehicles=[];
+    for(const a of byAgent.values())if(a.state==='driving'){
+      a.state='parked';a.ready=s.time+1;
+    }
+  }
+  s.trafficModel=2;
   s.unlocks=s.unlocks==='all'?'all':'stage';
   s.difficulty=['easy','normal','hard'].includes(s.difficulty)?s.difficulty:'normal';
   return s
