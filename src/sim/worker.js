@@ -1,5 +1,6 @@
 import {E} from './engine.js';
 import {CONFIG as C} from '../core/config.js';
+import {buildStation,buildTrack,addRailLine,removeLine,ensureTransit} from './transit.js';
 let s=E.initial(),g=E.graph(s),undo=[],redo=[],last=performance.now(),acc=0;
 const copy=x=>structuredClone(x),send=(type,data)=>postMessage({type,...data});
 function refresh(old){g=E.graph(s);const lost=E.recalc(s,g,old);for(const b of s.buildings)for(const q of b.queue)q.path=null;return lost}
@@ -21,9 +22,10 @@ case 'signal':r=transact(()=>{let n=g.ns.get(m.id);if(!n)return {ok:false,error:
 case 'turn':r=transact(()=>{let n=g.ns.get(m.id);if(!n)return {ok:false,error:'Узел не найден'};n.turns[m.in+':'+m.out]=m.allow;return {ok:true}});break;
 case 'priority':r=transact(()=>{let n=g.ns.get(m.id);if(!n)return {ok:false,error:'Узел не найден'};n.priority[m.road]=m.value;return {ok:true}});break;
 case 'links':r=transact(()=>{let n=g.ns.get(m.id);if(!n)return {ok:false,error:'Узел не найден'};n.links[m.from]=m.to;return {ok:true}});break;
-case 'line':r=transact(()=>{if(s.stage<6&&s.unlocks!=='all')return {ok:false,error:'Автобусы открываются на этапе 6'};if(m.stops.length<2||m.stops.some(n=>!g.ns.has(n)))return {ok:false,error:'Добавьте минимум две остановки'};for(let i=0;i<m.stops.length;i++)if(E.route(g,m.stops[i],m.stops[(i+1)%m.stops.length],'bus')===null)return {ok:false,error:'Нет автобусного маршрута'};s.lines.push({id:s.nextId++,name:m.name||'Линия '+(s.lines.length+1),stops:m.stops,count:Math.max(1,Math.min(40,m.count|0)),capacity:m.capacity===12?12:8,active:0,nextStop:0,nextSpawn:s.time,revenue:0,cost:0,trips:0,waiting:0});return {ok:true}});break;
-case 'lineUpdate':{let l=s.lines.find(x=>x.id===m.id);if(!l)r={ok:false,error:'Линия не найдена'};else{l.count=Math.max(1,Math.min(40,m.count|0));l.capacity=m.capacity===12?12:8}}break;
-case 'lineDelete':s.lines=s.lines.filter(l=>l.id!==m.id);s.vehicles=s.vehicles.filter(v=>v.line!==m.id);break;
+case 'line':r=transact(()=>{if(s.stage<6&&s.unlocks!=='all')return {ok:false,error:'Автобусы открываются на этапе 6'};if(m.stops.length<2||m.stops.some(n=>!g.ns.has(n)))return {ok:false,error:'Добавьте минимум две остановки'};for(let i=0;i<m.stops.length;i++)if(E.route(g,m.stops[i],m.stops[(i+1)%m.stops.length],'bus')===null)return {ok:false,error:'Нет автобусного маршрута'};s.lines.push({id:s.nextId++,kind:'bus',name:m.name||'Линия '+(s.lines.length+1),stops:m.stops,count:Math.max(1,Math.min(40,m.count|0)),capacity:m.capacity===12?12:8,active:0,nextStop:0,nextSpawn:s.time,revenue:0,cost:0,trips:0,waiting:0});return {ok:true}});break;
+case 'lineUpdate':{let l=s.lines.find(x=>x.id===m.id);if(!l)r={ok:false,error:'Линия не найдена'};else{l.count=Math.max(1,Math.min(40,m.count|0));if(l.kind==='bus')l.capacity=m.capacity===12?12:8}}break;
+case 'lineDelete':removeLine(s,m.id);break;
+case 'station':case 'track':case 'railLine':r=transact(()=>{if(s.stage<7&&s.unlocks!=='all')return {ok:false,error:'Рельсовый транспорт открывается на этапе 7'};return m.op==='station'?buildStation(s,m,C):m.op==='track'?buildTrack(s,m):addRailLine(s,m)});break;
 case 'terrain':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(m.kind==='erase'){s.terrain=s.terrain.filter(t=>!E.inside(m,t))}else s.terrain.push({kind:m.kind,x:m.x,y:m.y,w:m.size,h:m.kind==='river'?C.height:m.size*.7});return {ok:true}});break;
 case 'town':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};if(s.towns.some(t=>E.dist(t,m)<180)||s.terrain.some(t=>E.inside(m,t)))return {ok:false,error:'Занятая территория'};E.addTown(s,m.x,m.y,'Посёлок '+(s.towns.length+1));return {ok:true}});break;
 case 'building':r=transact(()=>{if(s.mode!=='sandbox')return {ok:false,error:'Только творческий режим'};let n=E.locate(s,m,0).node;if(!n)return {ok:false,error:'Выберите узел дороги'};let t=s.towns.slice().sort((a,b)=>E.dist(a,n)-E.dist(b,n))[0];E.building(s,t,n,n.x+30,n.y+30,m.kind);return {ok:true}});break;
