@@ -5,7 +5,9 @@
   - City Kit Suburban (https://kenney.nl/assets/city-kit-suburban): house-a/b/c=building-type-a/b/f.
   - City Kit Commercial (https://kenney.nl/assets/city-kit-commercial): office/shop=building-a/b.
   - City Kit Industrial (https://kenney.nl/assets/city-kit-industrial): industry/warehouse=building-a/c, source mirror https://github.com/iwsdk-adventures/city-builder .
-  - Nature Kit (https://kenney.nl/assets/nature-kit): tree-oak, tree-simple.
+  - Nature Kit (https://kenney.nl/assets/nature-kit): tree-oak=tree-oak-dark, tree-simple=tree-pinetalla.
   - Train Kit (https://kenney.nl/assets/train-kit): train-electric-city-a, train-carriage-box, train-electric-subway-a; additional credits Guus Vermeulen and Tony Schaer.
 - Lucide icons: ISC, assets/LUCIDE-LICENSE.txt.
 - Traffic Architect is a visual reference only; no assets or code from that game are included.
+
+The original colormap PNG files from City Kit Industrial and Train Kit are stored alongside the respective GLBs in their own folders, preserving the authored materials.

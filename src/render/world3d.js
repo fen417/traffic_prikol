@@ -21,6 +21,9 @@ class Mesh {
  tri(a,b,c,col){
     for(let p of [a,b,c])this.a.push(p[0],p[1],p[2],...col)
   }
+ triColors(a,b,c,ca,cb,cc){
+    this.a.push(...a,...ca,...b,...cb,...c,...cc);
+  }
  quad(a,b,c,d,col){
     this.tri(a,b,c,col);
     this.tri(a,c,d,col)
@@ -95,8 +98,20 @@ function terrainMesh(s,m,treeInstance=null){
     let x2=Math.min(b.width,x+size),y2=Math.min(b.height,y+size),a=terrainHeight(s,x,y),d=terrainHeight(s,x2,y2),c=terrainHeight(s,x2,y),e=terrainHeight(s,x,y2),k=.96+hash(x/size|0,y/size|0,seed)*.09;
     let col=shade(palette.grass,k);
     if(Math.max(a,c,d,e)>5)col=shade(rgb('#b7bb91'),k*(.96+clamp((a-e)/size,-.2,.2)));
-    m.tri([x,y,a],[x2,y,c],[x2,y2,d],col);
-    m.tri([x,y,a],[x2,y2,d],[x,y2,e],shade(col,.99))
+    if(treeInstance){
+      const tone=(px,py,h)=>{
+        const macro=.51+.22*Math.sin(px/280+seed*.13)+.18*Math.cos(py/310+px/430)+.09*Math.sin((px+py)/125);
+        const grain=.012*Math.sin(px*.041+py*.017);
+        const green=rgb('#8eab66'),meadow=rgb('#b5c58a'),rock=rgb('#b9b49a'),u=clamp(macro+grain,0,1),slope=clamp((h-8)/65,0,1);
+        return green.map((v,i)=>mix(mix(v,meadow[i],u),rock[i],slope));
+      };
+      const ca=tone(x,y,a),cb=tone(x2,y,c),cc=tone(x2,y2,d),cd=tone(x,y2,e);
+      m.triColors([x,y,a],[x2,y,c],[x2,y2,d],ca,cb,cc);
+      m.triColors([x,y,a],[x2,y2,d],[x,y2,e],ca,cc,cd);
+    }else{
+      m.tri([x,y,a],[x2,y,c],[x2,y2,d],col);
+      m.tri([x,y,a],[x2,y2,d],[x,y2,e],shade(col,.99));
+    }
   }
  for(let t of s.terrain){
     if(t.kind==='river'){
@@ -128,11 +143,15 @@ function terrainMesh(s,m,treeInstance=null){
   x<b.width;
   x+=step){
     let ix=x/step|0,iy=y/step|0,u=hash(ix,iy,seed),forest=.5+.23*Math.sin(x/240+seed)+.23*Math.cos(y/190+x/500);
-    if(u>forest*.48)continue;
+    if(treeInstance?u>Math.pow(Math.max(0,forest),2)*.76:u>forest*.48)continue;
     let px=x+(hash(ix,iy,seed+1)-.5)*step,py=y+(hash(ix,iy,seed+2)-.5)*step;
     if(inWater(s,px,py)||s.towns.some(t=>Math.hypot(t.x-px,t.y-py)<185)||s.buildings.some(b=>Math.hypot(b.x-px,b.y-py)<34)||s.roads.some(r=>roadNear(r,px,py,C.roads[r.type-1].width*.5+10)))continue;
     let h=terrainHeight(s,px,py),r=3+hash(ix,iy,seed+3)*5,th=r*2.9,col=shade(palette.tree,.8+u*.7);
-    if(treeInstance){treeInstance({x:px,y:py,z:h,r,h:th,variant:u>.23?'tree-oak':'tree-simple',angle:u*Math.PI*2});continue;}
+    if(treeInstance){
+      const v=hash(ix,iy,seed+11),pine=v<.76;
+      treeInstance({x:px,y:py,z:h,r:r*(pine?.84:1.12),h:th*(pine?1.35:1),variant:pine?'tree-simple':'tree-oak',angle:v*Math.PI*2,tint:hash(ix,iy,seed+13)});
+      continue;
+    }
     m.disc(px+3,py+4,h+.06,r*1.1,palette.shadow,6);
     m.box(px,py,h,.9,.9,th*.35,palette.trunk);
     m.cone(px,py,h+th*.12,r,th*.82,col,5);

@@ -79,7 +79,8 @@ export class ThreeWorld{
     const nodes=new Map(s.nodes.map(n=>[n.id,n]));
     const groups=new Map();
     const add=(name,p)=>{const key=name+':'+Math.floor(p.x/1000)+':'+Math.floor(p.y/1000);if(!groups.has(key))groups.set(key,{name,items:[]});groups.get(key).items.push(p);};
-    for(const t of trees)add(t.variant,{x:t.x,y:t.y,z:t.z,angle:t.angle,w:t.r*2,h:t.h,l:t.r*2});
+    const foliage=['#c3c78b','#aebd83','#c8cf9b','#b3bf89'].map(c=>new T.Color(c));
+    for(const t of trees)add(t.variant,{x:t.x,y:t.y,z:t.z,angle:t.angle,w:t.r*2,h:t.h,l:t.r*2,tint:foliage[Math.min(3,Math.floor(t.tint*4))]});
     for(const b of s.buildings){
       const n=nodes.get(b.node);if(!n)continue;
       const name=b.kind==='home'?BUILDING_NAMES[b.id%3]:b.kind;
@@ -91,7 +92,7 @@ export class ThreeWorld{
     }
     for(const [key,{name,items}] of groups){
       const b=new Instances(this.scene,this.library,name,Math.max(1,items.length),true,true);this.staticInstances.set(key,b);
-      for(const p of items)this.instance(b,p.x,p.y,p.z,p.angle,p.w,p.h,p.l);
+      for(const p of items)this.instance(b,p.x,p.y,p.z,p.angle,p.w,p.h,p.l,p.tint||null);
       b.end();
     }
   }

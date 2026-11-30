@@ -14,7 +14,7 @@ export class Renderer {
       alpha:true
     });
     this.world3d=null;
-    this.tilt=.64;
+    this.tilt=.82;
     this.use3D=true;
     try{
       try{this.world3d=new ThreeWorld(document.getElementById('world3d'));}
