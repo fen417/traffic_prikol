@@ -1,0 +1,113 @@
+/* 0.4 / Transport control desk. Independent presentation layer; existing controls retain their IDs. */
+:root {
+  --panel:#202722; --line:#414b42; --accent:#e4c878; --dim:#a9b4aa; --danger:#ff9f8e;
+  --surface:#2a332c; --raised:#364039; --ink:#eef1e8; --muted:#b1bdb1;
+  color:var(--ink); background:#202722;
+}
+body.colorblind { --accent:#91dcfa; --danger:#ffda84; }
+button,input,select { background:var(--surface); border-color:var(--line); color:var(--ink); }
+button:hover:not(:disabled) { background:var(--raised); border-color:#74816e; }
+button.active,.primary { background:var(--accent); color:#202820; border-color:var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+header,footer,aside,#miniWrap,.objective,.mapTag,#hint,#toast {
+  background:#222b25f5; border-color:#68746770; box-shadow:0 5px 18px #16201945;
+  backdrop-filter:none; color:var(--ink);
+}
+header { height:56px; gap:10px; padding:6px 12px; }
+.brand { min-width:160px; padding-right:14px; border-color:var(--line); }
+.brand b { font-size:14px; letter-spacing:.11em; }
+.brand small { color:var(--dim); font-size:8px; letter-spacing:.08em; }
+.mark { color:var(--accent); font-size:29px; }
+.topStats { justify-content:space-around; gap:5px; }
+.stat { min-width:64px; padding:3px 8px; }
+.stat small { color:var(--muted); font-size:9px; letter-spacing:.06em; }
+.stat b { font-size:17px; font-weight:650; }
+.stat.money { background:#303c2c; border-color:#859d6955; padding:4px 11px; }
+.stat.money b { color:#e0eab8; }
+.speed { padding:2px; border-radius:7px; background:#171e19; }
+.speed button { border-color:transparent; min-width:31px; }
+.speed button:not(.active) { background:transparent; }
+.speed button:hover:not(:disabled):not(.active) { background:var(--raised); }
+.quickActions button,#menuBtn { border-color:#49564a; background:var(--surface); }
+.quickActions button:hover,#menuBtn:hover { background:var(--raised); }
+#mapHud { top:82px; max-width:275px; }
+.mapTag { font-size:10px; font-weight:650; padding:8px 11px; letter-spacing:.09em; }
+.mapTag i { background:var(--accent); }
+.objective { padding:12px 14px; font-size:12px; line-height:1.6; }
+.objective b { font-size:15px; font-weight:650; }
+.objective progress { accent-color:var(--accent); height:5px; }
+#mapControls { top:82px; gap:5px; }
+#mapControls button { background:#222b25f5; border-color:#65736090; width:36px; height:36px; border-radius:7px; box-shadow:0 2px 7px #16201935; }
+#mapControls button:hover { background:var(--raised); }
+#mapControls button.active { background:var(--accent); color:#202820; }
+#miniWrap { padding:6px; }
+#miniWrap>div { color:var(--muted); }
+footer { padding:9px 10px 6px; max-width:1220px; }
+.stageTrack { background:#4c5948; }
+.stageTrack>div { background:var(--accent); }
+#toolTabs { margin-bottom:7px; border-color:var(--line); padding-bottom:6px; gap:5px; }
+#toolTabs button { font-size:12px; color:var(--muted); padding:6px 11px; }
+#toolTabs button.active { color:var(--accent); background:#3b4432; border-color:#83805c; }
+#toolTabs .roadFilters button { font-size:11px!important; padding:4px 7px!important; }
+#roadPalette { gap:6px; scrollbar-color:#64725f transparent; }
+.roadBtn { flex:1 0 76px; min-width:76px; max-width:106px; padding:5px 4px 7px; gap:3px; border:1px solid #4a594a; background:#303b31; color:var(--ink); }
+.roadBtn strong { font-size:10px; line-height:1.2; min-height:24px; }
+.roadBtn small { font-size:9px; color:#c2cdbb; }
+.roadBtn.active { background:#4f5438; border-color:var(--accent); color:#fff7df; }
+.roadBtn.active small { color:#f4e8c7; }
+.roadBtn:disabled { opacity:.43; }
+.roadThumb { width:55px; height:38px; }
+.tools { gap:5px; }
+.tools button { font-size:11px; min-height:30px; padding:6px 9px; }
+.toolSeparator,.footnote { border-color:var(--line); }
+.toolSeparator { background:var(--line); }
+.footnote { color:var(--muted); font-size:9px; letter-spacing:.04em; }
+.footnote span:first-child,.selectedTag { color:var(--accent); }
+#hint { bottom:205px; font-size:12px; border-color:#6f7a67; }
+#toast { top:82px; border-color:var(--accent); }
+aside { top:82px; bottom:208px; right:60px; width:320px; padding:16px; }
+aside h3 { font-size:19px; color:var(--ink); }
+aside h4 { color:var(--accent); border-color:var(--line); font-size:11px; }
+aside p,.help,.muted,.kv span { color:var(--muted); }
+.kv { border-color:var(--line); padding:8px 0; font-size:13px; }
+.phase { background:var(--surface); border-color:var(--line); }
+dialog { background:#252e27; border-color:#64725f; color:var(--ink); border-radius:12px; padding:23px; }
+dialog::backdrop { background:#151d18aa; backdrop-filter:none; }
+.dialogHead { border-color:var(--line); }
+.dialogHead h2 { color:var(--ink); font-size:28px; letter-spacing:-.03em; }
+.dialogHead small,.menuSubtitle,.menuGrid span { color:var(--muted); }
+.menuGrid { gap:10px; }
+.menuGrid button { background:var(--surface); border-color:#4c5a4d; min-height:86px; padding:15px; }
+.menuGrid button:hover { background:var(--raised); border-color:var(--accent); }
+.menuGrid strong { font-size:16px; }
+.menuGrid button[data-new=campaign] { border-color:#9c925c; background:#3b4432; }
+.setting,.saveRow { border-color:var(--line); }
+.setting label { font-size:13px; }
+.analyticsSummary>div,.analyticsChart { background:var(--surface); border-color:var(--line); }
+.analyticsSummary b,.metricList h4 { color:var(--accent); }
+.metricList button.active { color:var(--ink); background:#485641; }
+.metricList button b { color:#d8e4ca; }
+.chart { background:#19241e; }
+@media(max-width:1150px) {
+  .brand { min-width:105px; }
+  .stat { min-width:50px; padding:3px 5px; }
+  .stat b { font-size:14px; }
+  #toolTabs button { padding:5px 8px; font-size:11px; }
+}
+@media(max-width:800px) {
+  header { height:48px; padding:4px; gap:3px; }
+  .stat { min-width:35px; padding:2px; }
+  .stat b { font-size:11px; }
+  .stat small { font-size:8px; }
+  .speed button { min-width:25px; }
+  #mapHud { top:62px; max-width:180px; }
+  .objective { padding:8px; font-size:10px; }
+  .objective b { font-size:12px; }
+  #mapControls { top:62px; gap:3px; }
+  #mapControls button { width:29px; height:29px; }
+  footer { padding:6px; }
+  #toolTabs button { padding:4px 5px; font-size:10px; }
+  #hint { bottom:185px; font-size:11px; }
+  aside { top:62px; bottom:185px; right:40px; width:270px; max-width:65%; padding:10px; }
+  #toast { top:61px; }
+}
