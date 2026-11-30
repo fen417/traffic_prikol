@@ -1,32 +1,28 @@
-name: Deploy static game
+name: Browser and simulation checks
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
-concurrency:
-  group: pages
-  cancel-in-progress: true
 jobs:
-  deploy:
+  checks:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node --test
-      - uses: actions/configure-pages@v5
+      - run: find src -name '*.js' -print0 | xargs -0 -n1 node --check
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install chromium --with-deps
+      - run: |
+          mkdir -p artifacts
+          python -m http.server 8000 > /tmp/interchange-server.log 2>&1 &
+          node scripts/smoke-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: .
-      - uses: actions/deploy-pages@v4
-        id: deployment
+          name: browser-screenshots
+          path: artifacts/
