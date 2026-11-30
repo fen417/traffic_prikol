@@ -1,6 +1,6 @@
 import {partitionTriangles} from './mesh-chunks.js';
 import {applyLight,terrainMaterial,contactTexture} from './art-direction.js';
-import {parkingRequirements,renderParking} from './city-details.js';
+import {parkingRequirements,renderParking,renderNeighborhoods} from './city-details.js';
 import {signalColor} from './signal-visuals.js';
 import {waterMaterial,makeWater} from './water.js';
 import {renderRoads} from './road-surfaces.js';
@@ -101,6 +101,8 @@ export class ThreeWorld{
     if(this.ready)terrainMesh(s,new Mesh(),t=>trees.push(t),{ground:false});
     const details={props:[],signals:[]};renderRoads(s,m,visible,details);this.signalSpecs=details.signals;
     buildingMesh(s,m,this.ready);railMesh(s,m,visible);
+    const neighborhoods=this.ready?renderNeighborhoods(s,m):{props:[],plots:0};
+    this.neighborhoodPlots=neighborhoods.plots;this.neighborhoodProps=neighborhoods.props.length;
     this.parkingKey='';this.signalKey='';
     replaceChunks(this.infrastructure,m.a,this.mat);
     if(!this.ready)return;
@@ -127,7 +129,7 @@ export class ThreeWorld{
       const angle=Math.PI/2-Math.atan2(n.y-b.y,n.x-b.x);
       add(name,{x:b.x,y:b.y,z:.2,angle,w,h,l});
     }
-    for(const p of details.props)add(p.name,p);
+    for(const p of [...details.props,...neighborhoods.props])add(p.name,p);
     for(const [key,{name,items}] of groups){
       const b=new Instances(this.scene,this.library,name,Math.max(1,items.length),true,true);this.staticInstances.set(key,b);
       for(const p of items)this.instance(b,p.x,p.y,p.z,p.angle,p.w,p.h,p.l,p.tint||null);

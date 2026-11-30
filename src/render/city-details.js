@@ -76,3 +76,37 @@ export function renderParking(s,m,counts){
   }
   return bays;
 }
+
+const lawn=rgb('#8e9d68'),pavers=rgb('#c4c3b4'),yard=rgb('#9c9d94');
+export function renderNeighborhoods(s,m){
+  const nodes=new Map(s.nodes.map(n=>[n.id,n])),roads=s.roads.filter(r=>r.z===0&&(!r.kind||r.kind==='ground'));
+  const props=[];let plots=0;
+  for(const b of s.buildings){
+    const n=nodes.get(b.node);if(!n||n.z!==0)continue;
+    const f=layoutFrame(b,n),{w,l}=footprint(b.kind),front=-l/2,side=w/2;
+    const add=(name,u,v,width,height,depth,angle=f.angle+Math.PI/2)=>{
+      const p=f.point(u,v),r=Math.hypot(width,depth)/2;
+      if(!clear(s,p,r,b.id,roads))return;
+      props.push({name,x:p.x,y:p.y,z:.22,angle,w:width,h:height,l:depth});
+    };
+    for(const sign of [-1,1]){
+      const v0=sign<0?-side-4:side,v1=sign<0?-side:side+4;
+      if(clear(s,f.point(0,(v0+v1)/2),Math.hypot(l/2,2),b.id,roads)){
+        rect(m,f,-l/2,l/2,v0,v1,.235,b.kind==='home'?lawn:yard);plots++;
+      }
+      const v=sign*(side-3),u=front-4.4;
+      if(clear(s,f.point(u,v),4,b.id,roads)){
+        rect(m,f,front-7,front-1,v-3,v+3,.235,pavers);plots++;
+        if(b.kind==='home')add('planter',u,v,2.8,1.1,2.0);
+        else if(b.kind==='shop')add('parasol',u,v,3.5,2.9,3.5);
+        else if(b.kind==='office')add('planter',u,v,3.2,1.2,2.0);
+        else add('fence-low',u,v,5.0,1.4,.38,f.angle);
+      }
+    }
+    if(b.kind==='shop'){
+      const p=f.point(front-.65,0);
+      if(clear(s,p,3,b.id,roads))props.push({name:'awning',x:p.x,y:p.y,z:3.5,angle:f.angle+Math.PI/2,w:8,h:1.5,l:2.7});
+    }
+  }
+  return {props,plots};
+}

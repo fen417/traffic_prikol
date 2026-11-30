@@ -15,6 +15,7 @@ try{
  await page.waitForTimeout(700);
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'native 3D context');
  assert.ok(await page.evaluate(()=>window.__gameTest.renderer().parkingBays>0),'parking surfaces generated');
+ assert.ok(await page.evaluate(()=>window.__gameTest.renderer().neighborhoodProps>0),'neighborhood props generated');
  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()),'#202722');
  await shot('overview');
  await page.locator('#quickSettings').click();await page.locator('#lightMode').selectOption('evening');await page.locator('#graphicsQuality').selectOption('low');await page.locator('#saveSettings').click();

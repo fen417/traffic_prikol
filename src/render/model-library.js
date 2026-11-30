@@ -1,7 +1,7 @@
 import * as T from '../../vendor/three/three.module.min.js';
 import {GLTFLoader} from '../../vendor/three/loaders/GLTFLoader.js';
 
-export const MODEL_NAMES=['car','suv','truck','bus','house-a','house-b','house-c','house-d','house-e','house-f','office','office-b','shop','shop-b','industry','warehouse','tree-oak','tree-simple','train','metro','freight','street-lamp','stop-sign'];
+export const MODEL_NAMES=['car','suv','truck','bus','house-a','house-b','house-c','house-d','house-e','house-f','office','office-b','shop','shop-b','industry','warehouse','tree-oak','tree-simple','train','metro','freight','street-lamp','stop-sign','planter','fence-low','awning','parasol'];
 const url=name=>new URL('../../assets/models/'+(['industry','warehouse'].includes(name)?'industrial/':['train','metro','freight'].includes(name)?'train/':'')+name+'.glb',import.meta.url).href;
 export async function loadModels(){
   const loader=new GLTFLoader(),result=new Map();
