@@ -1,3 +1,5 @@
+import {waterMaterial,makeWater} from './water.js';
+import {renderRoads} from './road-surfaces.js';
 import * as T from '../../vendor/three/three.module.min.js';
 import {CONFIG as C} from '../core/config.js';
 import {Mesh,terrainMesh,roadMesh,buildingMesh,railMesh,vehicleMesh,roadElevation} from './world3d.js';
@@ -31,13 +33,14 @@ export class ThreeWorld{
     this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
     this.renderer.setClearColor('#9aaf8c');
     this.scene=new T.Scene();this.camera=new T.OrthographicCamera(-1,1,1,-1,.1,16000);
-    this.scene.add(new T.HemisphereLight(0xf2f7ff,0x819068,2.0));
-    this.sun=new T.DirectionalLight(0xffefd8,2.0);this.sun.castShadow=true;
+    this.scene.add(new T.HemisphereLight(0xf2f7ff,0x819068,1.5));
+    this.sun=new T.DirectionalLight(0xffefd8,1.7);this.sun.castShadow=true;
     this.sun.shadow.mapSize.set(1024,1024);this.sun.shadow.bias=-.00025;this.sun.shadow.normalBias=.5;
     this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
     this.mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     this.terrain=batch(this.scene,this.mat);this.infrastructure=batch(this.scene,this.mat);
     this.legacyCars=batch(this.scene,this.mat);
+    this.waterMaterial=waterMaterial();this.water=null;
     this.transform=new T.Object3D();
     this.staticInstances=new Map();this.vehicles=new Map();
     canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.lost=true;});
@@ -60,7 +63,9 @@ export class ThreeWorld{
     const terrain=new Mesh(),trees=[],m=new Mesh(),visible=p=>layer==='all'||Number(layer)===p.z;
     terrainMesh(s,terrain,this.ready?t=>trees.push(t):null);
     replace(this.terrain,terrain);
-    roadMesh(s,m,visible);buildingMesh(s,m,this.ready);railMesh(s,m,visible);
+    if(this.water){this.scene.remove(this.water);for(const m of this.water.children)m.geometry.dispose();}
+    this.water=makeWater(s,this.waterMaterial);this.scene.add(this.water);
+    renderRoads(s,m,visible);buildingMesh(s,m,this.ready);railMesh(s,m,visible);
     replace(this.infrastructure,m);
     if(!this.ready)return;
     const nodes=new Map(s.nodes.map(n=>[n.id,n]));
@@ -126,6 +131,7 @@ export class ThreeWorld{
       }
       for(const b of this.vehicles.values())b.end();
     }
+    this.waterMaterial.uniforms.uTime.value=now*.001;
     this.renderer.render(this.scene,camera);return true;
   }
 }
