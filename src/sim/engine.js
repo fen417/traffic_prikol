@@ -1,6 +1,7 @@
+import {planParking,parkingPoint,parkingSpeed} from './parking-maneuvers.js';
 import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
-import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary} from './fleet.js';
+import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots} from './fleet.js';
 import {
   clamp,dist,lerp,length,at,projection,intersect,inside
 } from './geometry.js';
@@ -578,6 +579,19 @@ export function engineFactory(C){
         v.destination=a.owner;v.goal=bs.get(a.owner).node;v.purpose='return';
       }
       let e=g.edges.get(v.edge),oldE=old?.edges.get(v.edge),p;
+      if(v.parking){
+        const t=v.parking,expected=t.phase==='exit'?parkingPoint(t,t.len):parkingPoint(t,0);
+        const lane=e&&lanePoint(e,t.phase==='exit'?e.entry:e.exit),b=bs.get(t.building);
+        if(e&&b&&lane&&dist(lane,expected)<.05&&Math.abs(lane.z-expected.z)<.01&&Math.cos(lane.angle-expected.angle)>.99&&laneAllowed(g,e,v.kind)){
+          const rest=route(g,e.b,v.goal,v.kind,e);
+          if(t.phase==='arrival'&&b.id===v.destination&&e.b===v.goal||t.phase==='exit'&&rest!==null){
+            v.path=[e.key,...(t.phase==='exit'?rest:[])];v.index=0;v.pos=t.phase==='exit'?e.entry:e.exit;
+            active.push(v);continue;
+          }
+        }
+        p=parkingPoint(t);delete v.parking;
+        if(a){delete a.reservedParking;a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true};continue;}
+      }
       if(v.turn){
         const t=v.turn,next=g.edges.get(t.to);
         if(e&&next&&Math.abs(e.exit-v.pos)<.1&&Math.abs(next.entry-t.entry)<.1&&turnOK(g,e,next,v.kind)){
@@ -670,9 +684,9 @@ export function engineFactory(C){
     const agent=fleetAgent(s,q.fleetId);
     if(!agent||agent.state!=='queued')return true;
     if(agent.carAt!==b.id){agent.state='parked';agent.ready=s.time+10;return true;}
+    if(q.retry&&q.retry>s.time)return false;
     let p=q.path;
     if(!p||!p.length){
-      if(q.retry&&q.retry>s.time)return false;
       p=route(g,b.node,q.goal,q.kind,null,loads);
       q.path=p;
       if(p===null){
@@ -688,14 +702,19 @@ export function engineFactory(C){
     if(!e){
       q.path=null;
       return false
-    }if(s.vehicles.some(v=>(v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+16||v.turn?.to===e.key||v.turn?.node===e.a))return false;
-    if(!physical.free({id:agent.id,kind:q.kind},lanePoint(e,e.entry)))return false;
+    }if(s.vehicles.some(v=>!v.parking&&((v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+16||v.turn?.to===e.key||v.turn?.node===e.a)))return false;
+    const lane=lanePoint(e,e.entry);
+    if(!physical.free({id:agent.id,kind:q.kind},lane))return false;
+    const park=s.parkingManeuvers?planParking(s,g,b,agent,lane,'exit',physical,occupiedSlots(s,b.id,agent.id)):null;
+    if(s.parkingManeuvers&&!park){q.retry=s.time+2;return false;}
     let v={
       id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:e.entry,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
     };
     agent.state='driving';
+    if(park)v.parking=park;
     s.vehicles.push(v);
-    physical.put(v,lanePoint(e,e.entry));
+    physical.put(v,park?parkingPoint(park):lane);
+    if(park)physical.reserve(v,park);
     loads.set(e.key,(loads.get(e.key)||0)+1);
     s.stats.spawned++;
     b.unreachable=0;
@@ -752,7 +771,7 @@ export function engineFactory(C){
  function mobil(s,g,groups){
     for(let v of s.vehicles){
       let e=g.edges.get(v.edge);
-      if(!e||e.lanes<2||v.turn||v.laneChange||v.blocked||s.time<(v.laneCooldown||0)||v.pos<e.entry+10||e.exit-v.pos<Math.max(45,v.speed*3))continue;
+      if(!e||e.lanes<2||v.parking||v.turn||v.laneChange||v.blocked||s.time<(v.laneCooldown||0)||v.pos<e.entry+10||e.exit-v.pos<Math.max(45,v.speed*3))continue;
       let next=g.edges.get(v.path[v.index+1]),current=(groups.get(e.key)||[]),front=current.filter(x=>x.pos>v.pos).sort((a,b)=>a.pos-b.pos)[0],gap=front?front.pos-v.pos:Infinity;
       let best=null,benefit=0;
       for(let i of [e.l-1,e.l+1]){
@@ -805,8 +824,20 @@ export function engineFactory(C){
       g.epoch=epoch;
       g.routeCache.clear()
     }let loads=new Map(),groups=new Map(),reserved=new Set(),done=new Set(),trains=trainPositions(s);
-    const physical=occupancyIndex(g,s.vehicles,s.time-dt);
+    const physical=occupancyIndex(g,s.parkingManeuvers?[...s.vehicles,...parkedPrivateCars(s)]:s.vehicles,s.time-dt);
     for(const v of s.vehicles){
+      if(v.parking){
+        const t=v.parking,before=t.progress,delta=Math.min(parkingSpeed(t)*dt,t.len-t.progress);
+        t.progress+=delta;const p=parkingPoint(t);
+        if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;}
+        else{physical.put(v,p);v.speed=delta/dt;v.travel+=delta;}
+        if(t.progress>=t.len-1e-6){
+          delete v.parking;
+          if(t.phase==='arrival'){done.add(v.id);finish(s,v);}
+          else{v.justTurned=true;v.speed=0;}
+        }
+        continue;
+      }
       // Keep both lane reservations until a lateral movement is accepted.
       if(v.turn){
         const t=v.turn,next=g.edges.get(t.to);
@@ -832,6 +863,7 @@ export function engineFactory(C){
     }
     const index=(k,v)=>{if(!groups.has(k))groups.set(k,[]);groups.get(k).push(v);};
     for(const v of s.vehicles){
+      if(v.parking||done.has(v.id))continue;
       loads.set(v.edge,(loads.get(v.edge)||0)+1);index(v.edge,v);
       if(v.laneChange&&g.edges.has(v.laneChange.from))index(v.laneChange.from,v);
     }
@@ -842,7 +874,7 @@ export function engineFactory(C){
     const grants=new Map(),requests=new Map();
     for(const [k,vs] of groups){
       const e=g.edges.get(k),v=vs[0];
-      if(!e||!v||v.edge!==k||v.turn||v.justTurned||v.blocked)continue;
+      if(!e||!v||v.edge!==k||v.parking||v.turn||v.justTurned||v.blocked)continue;
       const next=g.edges.get(v.path[v.index+1]);
       if(!next||e.exit-v.pos>24)continue;
       const n=g.ns.get(e.b),prio=n.priority[e.road]||'main';
@@ -863,7 +895,7 @@ export function engineFactory(C){
       const e=g.edges.get(k);
       if(!e){for(const v of vs){done.add(v.id);s.stats.lost++;physical.remove(v.id);}continue;}
       for(let i=0;i<vs.length;i++){
-        const v=vs[i];if(v.edge!==k||v.turn||v.justTurned||done.has(v.id))continue;
+        const v=vs[i];if(v.edge!==k||v.parking||v.turn||v.justTurned||done.has(v.id))continue;
         const leaders=[vs[i-1]];
         if(v.laneChange){
           const source=groups.get(v.laneChange.from)||[],j=source.indexOf(v);
@@ -899,6 +931,13 @@ export function engineFactory(C){
             if(!physical.corridorFree(v,t))continue;
             v.pos=e.exit;v.turn={...t,progress:0};v.speed=Math.min(13,v.speed);
             delete v.laneChange;reserved.add(e.b);physical.put(v,vehiclePoint(g,v,s.time));physical.reserve(v,v.turn);
+          }else if(s.parkingManeuvers&&v.fleetId){
+            const agent=fleetAgent(s,v.fleetId),b=s.buildings.find(b=>b.id===v.destination);
+            if(!agent||!b){v.blocked=true;continue;}
+            if(v.parkingRetry>s.time)continue;
+            const t=planParking(s,g,b,agent,lanePoint(e,e.exit),'arrival',physical,occupiedSlots(s,b.id,agent.id));
+            if(!t){v.parkingRetry=s.time+2;v.speed=0;continue;}
+            agent.reservedParking={building:b.id,slot:t.slot};v.pos=e.exit;v.parking=t;v.speed=0;delete v.laneChange;physical.reserve(v,t);
           }else{done.add(v.id);finish(s,v);physical.remove(v.id);}
         }
       }

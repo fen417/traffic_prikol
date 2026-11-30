@@ -3,10 +3,11 @@ import {bayPose} from './parking-layout.js';
 export function fleetCapacity(b) {
   return (b.kind === 'home' ? 8 : b.kind === 'warehouse' ? 5 : b.kind === 'industry' ? 4 : 0) * (b.level || 1);
 }
-function occupiedSlots(s,building,except=null){
+export function occupiedSlots(s,building,except=null){
   const used=new Set();
   for(const b of s.buildings)for(const a of b.fleet||[])
     if(a.id!==except&&a.carAt===building&&!['driving','stranded'].includes(a.state)&&Number.isInteger(a.parkingSlot)&&a.parkingSlot>=0)used.add(a.parkingSlot);
+  for(const b of s.buildings)for(const a of b.fleet||[])if(a.id!==except&&a.reservedParking?.building===building)used.add(a.reservedParking.slot);
   return used;
 }
 function freeSlot(used){
@@ -15,6 +16,7 @@ function freeSlot(used){
 export function ensurePrivateFleet(s) {
   // Repair earlier v3 saves lacking stable parking slots, without moving valid ones.
   const occupied=new Map(),missing=[];
+  for(const b of s.buildings)for(const a of b.fleet||[])if(a.reservedParking){const p=a.reservedParking;if(!occupied.has(p.building))occupied.set(p.building,new Set());occupied.get(p.building).add(p.slot);}
   for(const b of s.buildings)for(const a of b.fleet||[]){
     if(['driving','stranded'].includes(a.state))continue;
     if(!occupied.has(a.carAt))occupied.set(a.carAt,new Set());
@@ -46,7 +48,7 @@ export function completePrivateTrip(s,q,viaTransit=false) {
   const a=fleetAgent(s,q.fleetId);
   if(!a)return;
   a.location=q.destination;
-  if(!viaTransit){a.carAt=q.destination;a.parkingSlot=freeSlot(occupiedSlots(s,a.carAt,a.id));}
+  if(!viaTransit){a.carAt=q.destination;a.parkingSlot=a.reservedParking?.slot??freeSlot(occupiedSlots(s,a.carAt,a.id));delete a.reservedParking;}
   a.state='parked';
   a.trips++;
   const home=a.location===a.owner;

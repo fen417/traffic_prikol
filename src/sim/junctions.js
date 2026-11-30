@@ -1,3 +1,4 @@
+import {parkingPoint,parkingSamples} from './parking-maneuvers.js';
 import {at,clamp,dist,length} from './geometry.js';
 export function lanePoint(e,pos){
   const p=at(e.p,pos);
@@ -48,6 +49,8 @@ export function connector(g,a,b){
 export function vehicleLength(v){return v.kind==='bus'?13:v.kind==='truck'?11:6.4;}
 export function separation(a,b){return (vehicleLength(a)+vehicleLength(b))/2+2.5;}
 export function vehiclePoint(g,v,time){
+  if(v.parked)return v;
+  if(v.parking)return parkingPoint(v.parking);
   if(v.turn){
     const t=v.turn,p=at(t.points,t.progress);
     return {...p,z:t.z+(t.zEnd-t.z)*clamp(t.progress/Math.max(.001,t.len),0,1)};
@@ -91,21 +94,22 @@ export function occupancyIndex(g,vehicles,time){
       !nearby(p,corridors).some(o=>o.id!==v.id&&bodiesOverlap(body,o));
   }
   function reserve(v,t){
+    if(t.pieces){for(const {d,p} of parkingSamples(t))if(d>=t.progress-2)addReservation(v,p);return;}
     for(let d=t.progress||0;d<t.len+2;d+=2){
       const atD=Math.min(d,t.len),p=at(t.points,atD);
       p.z=t.z+(t.zEnd-t.z)*atD/Math.max(.01,t.len);
-      const a={...p,id:v.id,kind:v.kind},k=cell(a);
-      if(!corridors.has(k))corridors.set(k,[]);
-      corridors.get(k).push(a);
+      addReservation(v,p);
     }
   }
+  function addReservation(v,p){const a={...p,id:v.id,kind:v.kind},k=cell(a);if(!corridors.has(k))corridors.set(k,[]);corridors.get(k).push(a);}
   function corridorFree(v,t){
+    if(t.pieces)return parkingSamples(t).every(({p})=>free(v,p));
     for(let d=0;d<t.len+2;d+=2){
       const p=at(t.points,Math.min(d,t.len));p.z=t.z+(t.zEnd-t.z)*Math.min(d,t.len)/Math.max(.01,t.len);
       if(!free(v,p))return false;
     }
     return true;
   }
-  for(const v of vehicles){put(v,vehiclePoint(g,v,time));if(v.turn)reserve(v,v.turn);}
+  for(const v of vehicles){put(v,vehiclePoint(g,v,time));if(v.turn)reserve(v,v.turn);if(v.parking)reserve(v,v.parking);}
   return {put,remove,free,corridorFree,reserve};
 }
