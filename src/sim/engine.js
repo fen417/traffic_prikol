@@ -1,3 +1,4 @@
+import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
 import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary} from './fleet.js';
 import {
   clamp,dist,lerp,length,at,projection,intersect,inside
@@ -174,6 +175,7 @@ export function engineFactory(C){
     }let g={
       ns,rs,edges,out,incoming,geometry,routeCache:new Map(),reservations:new Map(),districts:s.districts||[],epoch:Math.floor(s.time/5)
     };
+    prepareJunctions(g,type);
     g.crossings=crossings(s,g,intersect);
     return g
   }
@@ -555,6 +557,15 @@ export function engineFactory(C){
         v.destination=a.owner;v.goal=bs.get(a.owner).node;v.purpose='return';
       }
       let e=g.edges.get(v.edge),oldE=old?.edges.get(v.edge),p;
+      if(v.turn){
+        const t=v.turn,next=g.edges.get(t.to);
+        if(e&&next&&Math.abs(e.exit-v.pos)<.1&&Math.abs(next.entry-t.entry)<.1&&turnOK(g,e,next,v.kind)){
+          const rest=route(g,next.b,v.goal,v.kind,next);
+          if(rest!==null){v.path=[e.key,next.key,...rest];v.index=0;active.push(v);continue;}
+        }
+        p={...at(t.points,t.progress),z:t.z};delete v.turn;delete v.clearNode;delete v.laneChange;
+        if(a){a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true};continue;}
+      }
       if(a?.state==='stranded')p=v.center||v;
       else if(oldE)p={...at(oldE.p,v.pos),z:oldE.z};
       const changed=oldE&&e&&(oldE.a!==e.a||oldE.b!==e.b||Math.abs(oldE.len-e.len)>1e-3);
@@ -570,7 +581,8 @@ export function engineFactory(C){
       // No route: stay on the road and wait at its end for construction.
       if(path===null&&!a){lost++;continue;}
       v.path=[v.edge,...(path||[])];v.index=0;v.blocked=path===null;
-      v.pos=Math.min(v.pos,e.len);
+      v.pos=Math.max(e.entry,Math.min(v.pos,e.exit));
+      if(v.laneChange&&!g.edges.has(v.laneChange.from))delete v.laneChange;
       if(a){a.state='driving';delete a.stranded;}
       active.push(v);
     }
@@ -655,9 +667,10 @@ export function engineFactory(C){
     if(!e){
       q.path=null;
       return false
-    }if((loads.get(e.key)||0)>0&&s.vehicles.some(v=>v.edge===e.key&&v.pos<15))return false;
+    }if(s.vehicles.some(v=>(v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+16||v.turn?.to===e.key||v.turn?.node===e.a))return false;
+    if(s.vehicles.some(v=>bodiesOverlap({...lanePoint(e,e.entry),kind:q.kind},{...vehiclePoint(g,v,s.time),kind:v.kind})))return false;
     let v={
-      id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:0,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
+      id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:e.entry,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
     };
     agent.state='driving';
     s.vehicles.push(v);
@@ -721,7 +734,7 @@ export function engineFactory(C){
  function mobil(s,g,groups){
     for(let v of s.vehicles){
       let e=g.edges.get(v.edge);
-      if(!e||e.lanes<2||s.time<(v.laneCooldown||0)||v.pos<10||e.len-v.pos<45)continue;
+      if(!e||e.lanes<2||v.turn||v.laneChange||v.blocked||s.time<(v.laneCooldown||0)||v.pos<e.entry+10||e.exit-v.pos<Math.max(45,v.speed*3))continue;
       let next=g.edges.get(v.path[v.index+1]),current=(groups.get(e.key)||[]),front=current.filter(x=>x.pos>v.pos).sort((a,b)=>a.pos-b.pos)[0],gap=front?front.pos-v.pos:Infinity;
       let best=null,benefit=0;
       for(let i of [e.l-1,e.l+1]){
@@ -735,7 +748,7 @@ export function engineFactory(C){
           benefit=gain
         }
       }if(best){
-        groups.set(e.key,current.filter(x=>x.id!==v.id));
+        v.laneChange={from:e.key,start:s.time,end:s.time+2.5};
         if(!groups.has(best.key))groups.set(best.key,[]);
         groups.get(best.key).push(v);
         v.edge=best.key;
@@ -748,7 +761,7 @@ export function engineFactory(C){
     let links=new Map();
     for(let [k,vs] of groups){
       let v=vs[0],e=g.edges.get(k),next=v&&g.edges.get(v.path[v.index+1]);
-      if(v&&e&&next&&v.speed<.5&&e.len-v.pos<12&&(groups.get(next.key)||[]).some(x=>x.pos<16&&x.speed<.5))links.set(k,next.key)
+      if(v&&e&&next&&v.speed<.5&&e.exit-v.pos<12&&(groups.get(next.key)||[]).some(x=>x.pos<next.entry+16&&x.speed<.5))links.set(k,next.key)
     }let cycles=new Set();
     for(let k of links.keys()){
       let p=k,seen=new Set();
@@ -773,64 +786,105 @@ export function engineFactory(C){
     if(epoch!==g.epoch){
       g.epoch=epoch;
       g.routeCache.clear()
-    }let loads=new Map(),groups=new Map();
-    for(let v of s.vehicles){
-      loads.set(v.edge,(loads.get(v.edge)||0)+1);
-      if(!groups.has(v.edge))groups.set(v.edge,[]);
-      groups.get(v.edge).push(v)
-    }for(let a of groups.values())a.sort((a,b)=>b.pos-a.pos);
-    mobil(s,g,groups);
-    for(let a of groups.values())a.sort((a,b)=>b.pos-a.pos);
-    if(Math.floor((s.time-dt)/5)!==Math.floor(s.time/5))gridlock(s,g,groups);
-    let occupancy=new Set(),done=new Set(),trains=trainPositions(s);
-    for(let [k,vs] of groups){
-      let e=g.edges.get(k);
-      if(!e){
-        vs.forEach(v=>done.add(v.id));
-        s.stats.lost+=vs.length;
-        continue
-      }for(let i=0;
-      i<vs.length;
-      i++){
-        let v=vs[i],front=vs[i-1],next=g.edges.get(v.path[v.index+1]),limit=e.speed*(v.kind==="truck"?.82:1),gap=front?Math.max(.15,front.pos-v.pos-(front.kind==="truck"?12:6)):Infinity;
-        let stop=!!v.blocked;
-        if(stop)gap=Math.min(gap,Math.max(.15,e.len-v.pos-1.8));
-        if(next){
-          let n=g.ns.get(e.b),merge=n.merge?.[next.road]||0;
-          let waiting=(groups.get(next.key)||[]).some(n=>n.pos<13+merge&&!done.has(n.id));
-          let prio=n.priority[e.road]||"main";
-          let conflict=prio!=="main"&&(g.incoming.get(e.b)||[]).some(ie=>ie.road!==e.road&&(n.priority[ie.road]||"main")==="main"&&(groups.get(ie.key)||[]).some(x=>ie.len-x.pos<22));
-          if(prio==="stop"&&e.len-v.pos<9&&v.speed<.8)v.stopWait=(v.stopWait||0)+dt;
-          let reserved=g.reservations.get(e.b);
-          stop=waiting||!signalOK(s,g,e,next)||conflict||occupancy.has(e.b)||reserved&&reserved.until>s.time&&reserved.road!==e.road||prio==="stop"&&!(v.stopWait>=1);
-          if(stop)gap=Math.min(gap,Math.max(.15,e.len-v.pos-1.8))
-        }gap=Math.min(gap,crossingGap(g,e,v,trains));
-        let desired=2.5+v.speed*1.1+Math.max(0,v.speed*(v.speed-(front?.speed||0))/(2*Math.sqrt(2*3)));
-        let acc=2*(1-(v.speed/limit)**4-(Number.isFinite(gap)?(desired/gap)**2:0));
-        v.speed=clamp(v.speed+clamp(acc,-7,2)*dt,0,limit);
-        let delta=Math.min(v.speed*dt,Number.isFinite(gap)?Math.max(0,gap-1):Infinity);
-        v.pos+=delta;
-        v.travel+=delta;
-        if(v.speed<1)v.wait+=dt;
-        if(v.pos>=e.len-.1&&!stop&&!v.blocked){
-          if(next){
-            v.edge=next.key;
-            v.index++;
-            v.pos=0;
-            v.stopWait=0;
-            occupancy.add(e.b);
-            g.reservations.set(e.b,{
-              road:e.road,until:s.time+.5
-            });
-            if(!groups.has(next.key)){
-            } // next tick indexes new lane
-          }else{
-            done.add(v.id);
-            finish(s,v)
-          }
+    }let loads=new Map(),groups=new Map(),reserved=new Set(),done=new Set(),trains=trainPositions(s);
+    const physical=occupancyIndex(g,s.vehicles,s.time-dt);
+    for(const v of s.vehicles){
+      if(v.laneChange&&s.time>=v.laneChange.end)delete v.laneChange;
+      if(v.turn){
+        const t=v.turn,next=g.edges.get(t.to);
+        if(!next)continue;
+        v.speed=Math.min(8,Math.max(2,v.speed+dt*2));
+        const before=t.progress,delta=Math.min(v.speed*dt,Math.max(0,t.len-t.progress));
+        t.progress+=delta;
+        const p=vehiclePoint(g,v,s.time);
+        if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;}
+        else{physical.put(v,p);v.travel+=delta;}
+        reserved.add(t.node);
+        if(t.progress>=t.len-1e-6){
+          v.edge=t.to;v.index++;v.pos=t.entry;v.stopWait=0;
+          v.clearNode=t.node;delete v.turn;delete v.junctionWaitSince;v.justTurned=true;
         }
       }
-    }s.vehicles=s.vehicles.filter(v=>!done.has(v.id));
+      if(v.clearNode){
+        const e=g.edges.get(v.edge);
+        if(e&&v.pos<e.entry+Math.min(vehicleLength(v)/2+2,(e.exit-e.entry)*.65))reserved.add(v.clearNode);
+        else delete v.clearNode;
+      }
+    }
+    const index=(k,v)=>{if(!groups.has(k))groups.set(k,[]);groups.get(k).push(v);};
+    for(const v of s.vehicles){
+      loads.set(v.edge,(loads.get(v.edge)||0)+1);index(v.edge,v);
+      if(v.laneChange&&g.edges.has(v.laneChange.from))index(v.laneChange.from,v);
+    }
+    for(const a of groups.values())a.sort((a,b)=>b.pos-a.pos);
+    mobil(s,g,groups);
+    for(const a of groups.values())a.sort((a,b)=>b.pos-a.pos);
+    if(Math.floor((s.time-dt)/5)!==Math.floor(s.time/5))gridlock(s,g,groups);
+    const grants=new Map(),requests=new Map();
+    for(const [k,vs] of groups){
+      const e=g.edges.get(k),v=vs[0];
+      if(!e||!v||v.edge!==k||v.turn||v.justTurned||v.blocked)continue;
+      const next=g.edges.get(v.path[v.index+1]);
+      if(!next||e.exit-v.pos>12)continue;
+      const n=g.ns.get(e.b),prio=n.priority[e.road]||'main';
+      v.junctionWaitSince??=s.time;
+      if(prio==='stop'&&v.speed<.8)v.stopWait=(v.stopWait||0)+dt;
+      const merge=n.merge?.[next.road]||0;
+      const free=!(groups.get(next.key)||[]).some(w=>w.id!==v.id&&w.pos<next.entry+separation(v,w)+merge+1);
+      if(!free||reserved.has(e.b)||!signalOK(s,g,e,next)||(prio==='stop'&&(v.stopWait||0)<1))continue;
+      if(!physical.corridorFree(v,connector(g,e,next)))continue;
+      if(!requests.has(e.b))requests.set(e.b,[]);
+      requests.get(e.b).push({v,prio});
+    }
+    for(const [node,rs] of requests){
+      rs.sort((a,b)=>(a.v.junctionWaitSince+(a.prio==='main'?0:8))-(b.v.junctionWaitSince+(b.prio==='main'?0:8))||a.v.id-b.v.id);
+      grants.set(node,rs[0].v.id);
+    }
+    for(const [k,vs] of groups){
+      const e=g.edges.get(k);
+      if(!e){for(const v of vs){done.add(v.id);s.stats.lost++;physical.remove(v.id);}continue;}
+      for(let i=0;i<vs.length;i++){
+        const v=vs[i];if(v.edge!==k||v.turn||v.justTurned||done.has(v.id))continue;
+        const leaders=[vs[i-1]];
+        if(v.laneChange){
+          const source=groups.get(v.laneChange.from)||[],j=source.indexOf(v);
+          if(j>0)leaders.push(source[j-1]);
+        }
+        const front=leaders.filter(Boolean).sort((a,b)=>a.pos-b.pos)[0];
+        const next=g.edges.get(v.path[v.index+1]),remaining=Math.max(0,e.exit-v.pos);
+        let limit=e.speed*(v.kind==='truck'?.82:1);
+        let gap=front?Math.max(0,front.pos-v.pos-separation(v,front)):Infinity;
+        const permitted=next&&grants.get(e.b)===v.id&&!reserved.has(e.b);
+        const stop=v.blocked||(next&&!permitted);
+        if(next||v.blocked)limit=Math.min(limit,Math.sqrt((stop?0:64)+6*remaining)+.01);
+        if(stop)gap=Math.min(gap,remaining);
+        gap=Math.min(gap,crossingGap(g,e,v,trains));
+        const desired=1.2+v.speed*.85+Math.max(0,v.speed*(v.speed-(front?.speed||0))/(2*Math.sqrt(2*3)));
+        const acc=2*(1-(v.speed/Math.max(.1,limit))**4-(Number.isFinite(gap)?(desired/Math.max(.1,gap))**2:0));
+        v.speed=clamp(v.speed+clamp(acc,-7,2)*dt,0,limit);
+        const delta=Math.min(v.speed*dt,remaining,Number.isFinite(gap)?Math.max(0,gap-.1):Infinity);
+        const before=v.pos;v.pos+=delta;
+        let p=vehiclePoint(g,v,s.time);
+        if(!physical.free(v,p)){
+          v.pos=before;v.speed=0;
+          if(v.laneChange){v.laneChange.start+=dt;v.laneChange.end+=dt;}
+          p=vehiclePoint(g,v,s.time);
+        }else v.travel+=delta;
+        physical.put(v,p);
+        if(v.speed<1)v.wait+=dt;
+        if(v.pos>=e.exit-.05&&!v.blocked){
+          if(next){
+            if(!permitted)continue;
+            const t=connector(g,e,next);
+            if(!physical.corridorFree(v,t))continue;
+            v.pos=e.exit;v.turn={...t,progress:0};v.speed=Math.min(8,v.speed);
+            delete v.laneChange;reserved.add(e.b);physical.put(v,vehiclePoint(g,v,s.time));
+          }else{done.add(v.id);finish(s,v);physical.remove(v.id);}
+        }
+      }
+    }
+    for(const v of s.vehicles)delete v.justTurned;
+    s.vehicles=s.vehicles.filter(v=>!done.has(v.id));
     s.stats.peak=Math.max(s.stats.peak,s.vehicles.length);
     s.spawnClock+=dt;
     s.growClock+=dt;
@@ -931,10 +985,7 @@ export function engineFactory(C){
     let positions=s.vehicles.map(v=>{
       let e=g.edges.get(v.edge);
       if(!e)return null;
-      let p=at(e.p,v.pos),t=type(g.rs.get(e.road).type),half=t.width/2,median=t.divided?1.1:0,off=t.backward?median+(e.l+.5)*(half-median-.55)/e.lanes:-half+.55+(e.l+.5)*(t.width-1.1)/e.lanes;
-      return {
-        ...v,x:p.x-Math.sin(p.angle)*off,y:p.y+Math.cos(p.angle)*off,angle:p.angle,z:e.z
-      }
+      return {...v,...vehiclePoint(g,v,s.time)};
     }).filter(Boolean);
     let load={
     };
