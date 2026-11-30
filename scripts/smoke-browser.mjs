@@ -30,10 +30,10 @@ try{
  await page.waitForFunction(n=>window.__gameTest.state().roads.length>n,before);
  await page.locator('#quickStats').click();await page.locator('#chart').waitFor({state:'visible'});await shot('statistics');await page.locator('[data-close=modal]').click();
  await page.locator('#tilt').click();await page.locator('#rotate').click();
- await page.locator('#menuBtn').click();await page.locator('[data-new=sandbox]').click();
- await page.waitForFunction(()=>window.__gameTest.state().mode==='sandbox');
+ await page.locator('#menuBtn').click();await page.locator('#physicalParking').check();await page.locator('[data-new=sandbox]').click();
+ await page.waitForFunction(()=>window.__gameTest.state().mode==='sandbox'&&window.__gameTest.state().parkingManeuvers===true);
  await page.evaluate(()=>{let g=window.__gameTest,s=g.state();g.send('build',{a:s.towns[0],b:s.towns[1],type:2,z:0});g.send('speed',{value:4})});
- await page.waitForFunction(()=>window.__gameTest.state().vehicles.length>0,undefined,{timeout:25000});
+ await page.waitForFunction(()=>window.__gameTest.state().vehicles.some(v=>v.parking?.phase==='exit'),undefined,{timeout:30000});
  await page.waitForTimeout(500);await shot('traffic');
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'3D remained active after interactions');
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().backend),'three');

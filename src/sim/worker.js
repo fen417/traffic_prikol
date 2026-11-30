@@ -74,6 +74,7 @@ onmessage=({
     switch(m.op){
 case 'new':lastHistory=null;
       s=E.initial(m.seed,m.mode,m.challenge,m.difficulty,m.mapSize);
+      s.parkingManeuvers=m.mode==='sandbox'&&m.parkingManeuvers===true;
       g=E.graph(s);
       E.recalc(s,g);
       undo=[];

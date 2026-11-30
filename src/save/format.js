@@ -98,9 +98,25 @@ export function validateSave(raw,C){
     unique(f);
     if(!ls.has(f.line)||!array(f.onboard,200)||!Number.isInteger(f.stopIndex)||f.stopIndex<0||!finite(f.ready)||!finite(f.progress)||f.path&&!array(f.path,10000))fail('состав')
   }
+ s.parkingManeuvers=s.mode==='sandbox'&&s.parkingManeuvers===true;
+  for(const b of s.buildings)for(const a of b.fleet)delete a.reservedParking;
+  const parkingAgents=new Map(s.buildings.flatMap(b=>b.fleet.map(a=>[a.id,a]))),reserved=new Set();
  for(let v of s.vehicles){
     unique(v);
-    if(!['car','truck','bus'].includes(v.kind)||typeof v.edge!=='string'||!array(v.path,30000)||!Number.isInteger(v.index)||!finite(v.pos)||!finite(v.speed)||!ns.has(v.goal))fail('машина')
+    if(!['car','truck','bus'].includes(v.kind)||typeof v.edge!=='string'||!array(v.path,30000)||!Number.isInteger(v.index)||!finite(v.pos)||!finite(v.speed)||!ns.has(v.goal))fail('машина');
+    if(v.parking){
+      const t=v.parking,agent=parkingAgents.get(v.fleetId);
+      if(!s.parkingManeuvers||!agent||!object(t)||!['exit','arrival'].includes(t.phase)||!bs.has(t.building)||!Number.isInteger(t.slot)||t.slot<0||t.slot>10000||!finite(t.startAngle)||!finite(t.endAngle)||!finite(t.z)||!finite(t.zEnd)||!finite(t.len)||t.len<=0||!finite(t.progress)||t.progress<0||t.progress>t.len+.001||!array(t.pieces,12)||!t.pieces.length)fail('парковочный манёвр');
+      let len=0;
+      for(const part of t.pieces){
+        if(!object(part)||!array(part.points,100)||part.points.length<2||part.points.some(p=>!object(p)||!pos(p))||!finite(part.len)||part.len<=0||typeof part.reverse!=='boolean')fail('траектория парковки');
+        const actual=part.points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-part.points[i].x,p.y-part.points[i].y),0);
+        if(Math.abs(actual-part.len)>.01)fail('длина парковки');len+=actual;
+      }
+      if(Math.abs(len-t.len)>.01)fail('длина манёвра');
+      if(t.phase==='arrival'){const key=t.building+':'+t.slot;if(reserved.has(key)||t.building!==v.destination)fail('резервирование парковки');reserved.add(key);agent.reservedParking={building:t.building,slot:t.slot};}
+      else if(t.building!==agent.carAt||t.slot!==agent.parkingSlot)fail('выезд с парковки');
+    }
   }
  s.districts??=[];
   if(!array(s.districts,500))fail('районы');
@@ -121,6 +137,7 @@ export function validateSave(raw,C){
   // The previous v3 traffic model had no stop lines or continuous turn geometry.
   // Requeue road journeys once rather than clamping several bodies onto the same new lane position.
   if(s.trafficModel!==2){
+    for(const a of parkingAgents.values())delete a.reservedParking;
     const byBuilding=new Map(s.buildings.map(b=>[b.id,b]));
     const byAgent=new Map(s.buildings.flatMap(b=>(b.fleet||[]).map(a=>[a.id,a])));
     const queued=new Set(s.buildings.flatMap(b=>b.queue.map(q=>q.fleetId)));

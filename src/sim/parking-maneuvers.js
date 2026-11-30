@@ -1,4 +1,4 @@
-import {at,clamp,dist,length} from './geometry.js';
+import {at,clamp,dist,length,inside} from './geometry.js';
 import {bayPose} from './parking-layout.js';
 import {roadHitsBuilding} from './plots.js';
 
@@ -63,8 +63,8 @@ export function planParking(s,g,b,agent,lane,phase,physical,slots){
     let t=g.parkingPlans.get(key);
     if(t===undefined){
       t=parkingManeuver(b,n,slot,lane,phase,side,width);
-      if(s.buildings.some(q=>dist(q,b)<t.len+60&&t.pieces.some(p=>roadHitsBuilding(p.points,agent.kind==='truck'?6:5,q,g.ns.get(q.node),0))))t=null;
-      g.parkingPlans.set(key,t);
+      if(s.buildings.some(q=>dist(q,b)<t.len+60&&t.pieces.some(p=>roadHitsBuilding(p.points,agent.kind==='truck'?6:5,q,g.ns.get(q.node),0)))||parkingSamples(t).some(({p})=>p.x<0||p.y<0||p.x>s.world.width||p.y>s.world.height||s.terrain.some(q=>inside(p,q))))t=null;
+      if(g.parkingPlans.size>=12000)g.parkingPlans.clear();g.parkingPlans.set(key,t);
     }
     if(t)plans.push(t);
   }

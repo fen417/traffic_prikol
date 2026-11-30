@@ -694,9 +694,13 @@ export function engineFactory(C){
         q.retry=s.time+2;
         return false
       }if(!p.length){
-        s.stats.trips++;
-        completePrivateTrip(s,q);
-        return true
+        if(s.parkingManeuvers){
+          // Shared access node: use a legal out-and-back route, never move between bays instantaneously.
+          const paths=[];
+          for(const edge of g.out.get(b.node)||[]){if(!laneAllowed(g,edge,q.kind))continue;const back=route(g,edge.b,q.goal,q.kind,edge,loads);if(back?.length)paths.push([edge.key,...back]);}
+          paths.sort((a,b)=>a.reduce((x,k)=>x+g.edges.get(k).len,0)-b.reduce((x,k)=>x+g.edges.get(k).len,0));
+          p=paths[0];if(!p){q.retry=s.time+4;return false;}q.path=p;
+        }else{s.stats.trips++;completePrivateTrip(s,q);return true;}
       }
     }let e=g.edges.get(p[0]);
     if(!e){

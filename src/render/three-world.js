@@ -214,6 +214,7 @@ export class ThreeWorld{
         const r=roads.get(Number(v.edge?.split(':')[0])),t=r?(v.edge.split(':')[1]==='-1'?1-v.pos/r.len:v.pos/r.len):0;
         let z=r?roadElevation(r,s,clamp(t||0,0,1)):Math.max(.2,(v.z||0)*6+.2);
         if(r?.kind==='tunnel'||v.z<0)z=.2;
+        if(v.parking){const k=Math.max(0,Math.min(1,v.parking.progress/v.parking.len));z=.2+(z-.2)*(v.parking.phase==='exit'?k:1-k);}
         const l=train?12:v.kind==='bus'?12:v.kind==='truck'?10:5.7,ww=train?3.6:v.kind==='car'?2.8:3.8,hh=train?3.8:v.kind==='car'?1.9:3.1;
         for(let j=0;j<(train?3:1);j++){
           const d=train?(j-1)*13:0;

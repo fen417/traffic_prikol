@@ -570,6 +570,7 @@ export class Renderer {
  // Route overlay uses the real ordered lane route; direction is respected.
     if(this.selected?.kind==='vehicle'){
       const v=s.vehicles.find(v=>v.id===this.selected.id);
+      if(v?.parking){for(const piece of v.parking.pieces){this.stroke(c,piece.points,'#123c4dc0',5/z);this.stroke(c,piece.points,'#edcb78',2.5/z,[6/z,4/z]);}}
       if(v?.path){
         const roads=new Map(s.roads.map(r=>[r.id,r]));
         for(const k of v.path.slice(v.index||0)){
