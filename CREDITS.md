@@ -13,3 +13,5 @@
 The original colormap PNG files from City Kit Industrial and Train Kit are stored alongside the respective GLBs in their own folders, preserving the authored materials.
 
 - City Kit Roads (https://kenney.nl/assets/city-kit-roads), CC0: light-curved.glb (street-lamp), road-sign-stop.glb (stop-sign), from Hidencod/tge-assets.
+
+- Additional Kenney CC0 model variants (Hidencod/tge-assets): City Kit Suburban building-type-h/k/p (house-d/e/f), City Kit Commercial building-e/g (office-b/shop-b).

@@ -1,3 +1,4 @@
+import {BoundsGrid} from './mesh-chunks.js';
 // Lightweight orthographic 3D renderer, independent from simulation. All meshes are original procedural geometry.
 import {
   CONFIG as C
@@ -86,10 +87,11 @@ function roadElevation(r,s,t){
   if(r.kind==='bridge'&&Math.abs(z)<.01)z=5*Math.min(1,t*8,(1-t)*8);
   return z+.17
 }
-function terrainMesh(s,m,treeInstance=null){
+function terrainMesh(s,m,treeInstance=null,options={}){
   let b=s.world||{
     width:C.width,height:C.height
   },size=b.width>5000?130:48,seed=s.seed;
+ if(options.ground!==false){
  for(let y=0;
   y<b.height;
   y+=size)for(let x=0;
@@ -135,7 +137,16 @@ function terrainMesh(s,m,treeInstance=null){
       }
     }
   }
+ }
+ if(options.trees===false)return;
  // Deterministic forest patches. Coarser distant maps use fewer instances.
+ const obstacles=new BoundsGrid(180);
+ const circle=(o,r)=>obstacles.insert({kind:'circle',o,r},o.x-r,o.y-r,o.x+r,o.y+r);
+ for(const t of s.towns)circle(t,185);
+ for(const b of s.buildings)circle(b,34);
+ for(const r of s.roads){const pad=(C.roads[r.type-1]?.width||12)*.5+10;
+   for(let i=1;i<r.points.length;i++){const a=r.points[i-1],b=r.points[i];obstacles.insert({kind:'segment',points:[a,b],pad},Math.min(a.x,b.x)-pad,Math.min(a.y,b.y)-pad,Math.max(a.x,b.x)+pad,Math.max(a.y,b.y)+pad);}
+ }
  let step=b.width>5000?100:28;
   for(let y=step/2;
   y<b.height;
@@ -145,7 +156,7 @@ function terrainMesh(s,m,treeInstance=null){
     let ix=x/step|0,iy=y/step|0,u=hash(ix,iy,seed),forest=.5+.23*Math.sin(x/240+seed)+.23*Math.cos(y/190+x/500);
     if(treeInstance?u>Math.pow(Math.max(0,forest),2)*.76:u>forest*.48)continue;
     let px=x+(hash(ix,iy,seed+1)-.5)*step,py=y+(hash(ix,iy,seed+2)-.5)*step;
-    if(inWater(s,px,py)||s.towns.some(t=>Math.hypot(t.x-px,t.y-py)<185)||s.buildings.some(b=>Math.hypot(b.x-px,b.y-py)<34)||s.roads.some(r=>roadNear(r,px,py,C.roads[r.type-1].width*.5+10)))continue;
+    if(inWater(s,px,py)||obstacles.at(px,py).some(o=>o.kind==='circle'?Math.hypot(o.o.x-px,o.o.y-py)<o.r:roadNear(o,px,py,o.pad)))continue;
     let h=terrainHeight(s,px,py),r=3+hash(ix,iy,seed+3)*5,th=r*2.9,col=shade(palette.tree,.8+u*.7);
     if(treeInstance){
       const v=hash(ix,iy,seed+11),pine=v<.76;

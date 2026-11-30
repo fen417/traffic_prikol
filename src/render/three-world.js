@@ -1,3 +1,4 @@
+import {partitionTriangles} from './mesh-chunks.js';
 import {applyLight,terrainMaterial,contactTexture} from './art-direction.js';
 import {parkingRequirements,renderParking} from './city-details.js';
 import {signalColor} from './signal-visuals.js';
@@ -11,7 +12,9 @@ import {loadModels,Instances,MODEL_NAMES} from './model-library.js';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const colors=['#ffffff','#ffd8c5','#c9e3ff','#fff2ba','#dbdfdd','#e1d4ff','#d3f3dd'].map(c=>new T.Color(c));
-const BUILDING_NAMES=['house-a','house-b','house-c','office','shop','industry','warehouse'];
+const HOUSES=['house-a','house-b','house-c','house-d','house-e','house-f'];
+const OFFICES=['office','office-b'],SHOPS=['shop','shop-b'];
+const variant=(names,id)=>names[((Math.imul(id,2654435761)>>>0)%names.length)];
 const VEHICLE_NAMES=['car','suv','truck','bus','train','metro','freight'];
 function meshGeometry(data){
   const n=data.length/6,positions=new Float32Array(n*3),colors=new Float32Array(n*3);
@@ -28,6 +31,12 @@ const batch=(scene,material)=>{
   const m=new T.Mesh(new T.BufferGeometry(),material);m.receiveShadow=true;scene.add(m);return m;
 };
 function replace(mesh,m){mesh.geometry.dispose();mesh.geometry=meshGeometry(m.a);}
+function replaceChunks(group,data,material,size=1200){
+  for(const m of [...group.children]){group.remove(m);m.geometry.dispose();}
+  for(const values of partitionTriangles(data,size).values()){
+    const m=new T.Mesh(meshGeometry(values),material);m.receiveShadow=true;group.add(m);
+  }
+}
 export class ThreeWorld{
   constructor(canvas){
     this.canvas=canvas;this.lost=false;this.ready=false;this.error=null;this.key='';this.kind='three';
@@ -44,7 +53,8 @@ export class ThreeWorld{
     this.sun.shadow.mapSize.set(1024,1024);this.sun.shadow.bias=-.00025;this.sun.shadow.normalBias=.5;
     this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
     this.mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-    this.terrainDetail={value:0};this.terrain=batch(this.scene,terrainMaterial(this.terrainDetail));this.infrastructure=batch(this.scene,this.mat);
+    this.terrainDetail={value:0};this.terrainMat=terrainMaterial(this.terrainDetail);
+    this.terrain=new T.Group();this.infrastructure=new T.Group();this.scene.add(this.terrain,this.infrastructure);this.terrainKey='';
     this.contactMap=contactTexture();this.contactMesh=null;this.lightMode='day';
     this.legacyCars=batch(this.scene,this.mat);
     this.parking=batch(this.scene,this.mat);this.parkingKey='';this.parkingCounts=new Map();this.signalSpecs=[];this.signalMeshes=new Map();
@@ -78,15 +88,21 @@ export class ThreeWorld{
     this.key=key;
     for(const b of this.staticInstances.values())b.dispose();this.staticInstances.clear();
     if(this.contactMesh){this.scene.remove(this.contactMesh);this.contactMesh.geometry.dispose();this.contactMesh.material.dispose();this.contactMesh.dispose();this.contactMesh=null;}
-    const terrain=new Mesh(),trees=[],m=new Mesh(),visible=p=>layer==='all'||Number(layer)===p.z;
-    terrainMesh(s,terrain,this.ready?t=>trees.push(t):null);
-    replace(this.terrain,terrain);
-    if(this.water){this.scene.remove(this.water);for(const m of this.water.children)m.geometry.dispose();}
-    this.water=makeWater(s,this.waterMaterial);this.scene.add(this.water);
+    const trees=[],m=new Mesh(),visible=p=>layer==='all'||Number(layer)===p.z;
+    const landKey=[s.seed,s.world?.width,s.world?.height,JSON.stringify(s.terrain),this.ready].join(':');
+    if(this.terrainKey!==landKey||!this.ready){
+      const terrain=new Mesh();
+      terrainMesh(s,terrain,this.ready?()=>{}:null,{trees:!this.ready});
+      replaceChunks(this.terrain,terrain.a,this.terrainMat);
+      if(this.water){this.scene.remove(this.water);for(const m of this.water.children)m.geometry.dispose();}
+      this.water=makeWater(s,this.waterMaterial);this.scene.add(this.water);
+      this.terrainKey=landKey;
+    }
+    if(this.ready)terrainMesh(s,new Mesh(),t=>trees.push(t),{ground:false});
     const details={props:[],signals:[]};renderRoads(s,m,visible,details);this.signalSpecs=details.signals;
     buildingMesh(s,m,this.ready);railMesh(s,m,visible);
     this.parkingKey='';this.signalKey='';
-    replace(this.infrastructure,m);
+    replaceChunks(this.infrastructure,m.a,this.mat);
     if(!this.ready)return;
     // Cheap ground contact for buildings, even when the hardware shadow pass is disabled.
     const shadowGeom=new T.PlaneGeometry(1,1);shadowGeom.rotateX(-Math.PI/2);
@@ -104,7 +120,7 @@ export class ThreeWorld{
     for(const t of trees)add(t.variant,{x:t.x,y:t.y,z:t.z,angle:t.angle,w:t.r*2,h:t.h,l:t.r*2,tint:foliage[Math.min(3,Math.floor(t.tint*4))]});
     for(const b of s.buildings){
       const n=nodes.get(b.node);if(!n)continue;
-      const name=b.kind==='home'?BUILDING_NAMES[b.id%3]:b.kind;
+      const name=b.kind==='home'?variant(HOUSES,b.id):b.kind==='office'?variant(OFFICES,b.id):b.kind==='shop'?variant(SHOPS,b.id):b.kind;
       if(!this.library.has(name))continue;
       const industrial=['industry','warehouse'].includes(b.kind),office=b.kind==='office',level=b.level||1;
       const w=industrial?34:office?26:23,l=industrial?24:office?21:18,h=office?12+level*5:industrial?7+level*2:8+level*2;
