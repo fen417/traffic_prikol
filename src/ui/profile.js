@@ -16,6 +16,49 @@ export const ACHIEVEMENTS=[
  ['credit','Без долгов','Debt free','Погасить кредит','Repay a loan',s=>s.stats?.loanPaid>=24000&&s.loan===0]
 ];
 export class Profile {
- constructor(storage=globalThis.localStorage){this.storage=storage;this.data={achievements:{},challenges:{},training:{},bestTrips:0,bestStage:1,peak:0};try{let d=JSON.parse(storage.getItem('interchange-profile-v1')||'{}');this.data={...this.data,...d}}catch{}}
- update(s){if(!s)return [];let d=this.data,newly=[],changed=false;if(s.mode!=='sandbox'){for(let a of ACHIEVEMENTS){if(!d.achievements[a[0]]&&a[5](s)){d.achievements[a[0]]=Date.now();newly.push(a);changed=true}}}for(let [key,value] of [['bestTrips',s.stats.trips],['bestStage',s.stage],['peak',s.stats.peak]])if(s.mode!=='sandbox'&&value>d[key]){d[key]=value;changed=true}if(s.won&&['challenge','training'].includes(s.mode)){let key=s.mode==='challenge'?'challenges':'training',i=s.challenge,r=s.rating||{stars:1,score:65};if((d[key][i]?.score||0)<r.score){d[key][i]={score:r.score,stars:r.stars};changed=true}}if(changed)try{this.storage.setItem('interchange-profile-v1',JSON.stringify(d))}catch{}return newly}
+ constructor(storage=globalThis.localStorage){
+    this.storage=storage;
+    this.data={
+      achievements:{
+      },challenges:{
+      },training:{
+      },bestTrips:0,bestStage:1,peak:0
+    };
+    try{
+      let d=JSON.parse(storage.getItem('interchange-profile-v1')||'{}');
+      this.data={
+        ...this.data,...d
+      }
+    }catch{
+    }
+  }
+ update(s){
+    if(!s)return [];
+    let d=this.data,newly=[],changed=false;
+    if(s.mode!=='sandbox'){
+      for(let a of ACHIEVEMENTS){
+        if(!d.achievements[a[0]]&&a[5](s)){
+          d.achievements[a[0]]=Date.now();
+          newly.push(a);
+          changed=true
+        }
+      }
+    }for(let [key,value] of [['bestTrips',s.stats.trips],['bestStage',s.stage],['peak',s.stats.peak]])if(s.mode!=='sandbox'&&value>d[key]){
+      d[key]=value;
+      changed=true
+    }if(s.won&&['challenge','training'].includes(s.mode)){
+      let key=s.mode==='challenge'?'challenges':'training',i=s.challenge,r=s.rating||{
+        stars:1,score:65
+      };
+      if((d[key][i]?.score||0)<r.score){
+        d[key][i]={
+          score:r.score,stars:r.stars
+        };
+        changed=true
+      }
+    }if(changed)try{
+      this.storage.setItem('interchange-profile-v1',JSON.stringify(d))
+    }catch{
+    }return newly
+  }
 }

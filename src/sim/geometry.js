@@ -1,0 +1,40 @@
+// Pure geometry helpers shared by the simulation.
+export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),lerp=(a,b,t)=>({
+  x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t
+});
+export function length(p){
+  return p.slice(1).reduce((sum,x,i)=>sum+dist(x,p[i]),0)
+}
+export function at(p,d){
+  for(let i=1;
+  i<p.length;
+  i++){
+    let l=dist(p[i-1],p[i]);
+    if(d<=l||i===p.length-1){
+      let t=clamp(d/Math.max(l,.001),0,1);
+      return {
+        ...lerp(p[i-1],p[i],t),angle:Math.atan2(p[i].y-p[i-1].y,p[i].x-p[i-1].x)
+      }
+    }d-=l
+  }return {
+    ...p[0],angle:0
+  }
+}
+export function projection(p,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/Math.max(dx*dx+dy*dy,.001),0,1),v=lerp(a,b,t);
+  return {
+    ...v,t,d:dist(p,v)
+  }
+}
+export function intersect(a,b,c,d){
+  let rx=b.x-a.x,ry=b.y-a.y,sx=d.x-c.x,sy=d.y-c.y,k=rx*sy-ry*sx;
+  if(Math.abs(k)<.00001)return null;
+  let qx=c.x-a.x,qy=c.y-a.y,t=(qx*sy-qy*sx)/k,u=(qx*ry-qy*rx)/k;
+  if(t>.001&&t<.999&&u>.001&&u<.999)return {
+    ...lerp(a,b,t),t,u
+  };
+  return null
+}
+export function inside(p,t){
+  return t.kind==="river"?p.x>=t.x&&p.x<=t.x+t.w&&p.y>=t.y&&p.y<=t.y+t.h:((p.x-t.x)/(t.w/2))**2+((p.y-t.y)/(t.h/2))**2<=1
+}
