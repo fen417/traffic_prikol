@@ -1,7 +1,7 @@
 name: Browser and simulation checks
 on:
   push:
-    branches: [main, experiment/junction-geometry]
+    branches: [main, experiment/junction-geometry, remaster/three-renderer]
   pull_request:
     branches: [main]
   workflow_dispatch:

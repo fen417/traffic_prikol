@@ -1,0 +1,131 @@
+import * as T from '../../vendor/three/three.module.min.js';
+import {CONFIG as C} from '../core/config.js';
+import {Mesh,terrainMesh,roadMesh,buildingMesh,railMesh,vehicleMesh,roadElevation} from './world3d.js';
+import {loadModels,Instances,MODEL_NAMES} from './model-library.js';
+
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const colors=['#ffffff','#ffd8c5','#c9e3ff','#fff2ba','#dbdfdd','#e1d4ff','#d3f3dd'].map(c=>new T.Color(c));
+const BUILDING_NAMES=['house-a','house-b','house-c','office','shop','industry','warehouse'];
+const VEHICLE_NAMES=['car','suv','truck','bus','train','metro','freight'];
+function meshGeometry(data){
+  const n=data.length/6,positions=new Float32Array(n*3),colors=new Float32Array(n*3);
+  const color=new T.Color();
+  for(let i=0;i<n;i++){
+    const k=i*6,j=i*3;positions[j]=data[k];positions[j+1]=data[k+2];positions[j+2]=data[k+1];
+    color.setRGB(data[k+3],data[k+4],data[k+5],T.SRGBColorSpace);
+    colors[j]=color.r;colors[j+1]=color.g;colors[j+2]=color.b;
+  }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(positions,3));
+  g.setAttribute('color',new T.BufferAttribute(colors,3));g.computeVertexNormals();g.computeBoundingSphere();return g;
+}
+const batch=(scene,material)=>{
+  const m=new T.Mesh(new T.BufferGeometry(),material);m.receiveShadow=true;scene.add(m);return m;
+};
+function replace(mesh,m){mesh.geometry.dispose();mesh.geometry=meshGeometry(m.a);}
+export class ThreeWorld{
+  constructor(canvas){
+    this.canvas=canvas;this.lost=false;this.ready=false;this.error=null;this.key='';this.kind='three';
+    this.renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:true,powerPreference:'high-performance'});
+    this.renderer.outputColorSpace=T.SRGBColorSpace;
+    this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
+    this.renderer.setClearColor('#9aaf8c');
+    this.scene=new T.Scene();this.camera=new T.OrthographicCamera(-1,1,1,-1,.1,16000);
+    this.scene.add(new T.HemisphereLight(0xf2f7ff,0x819068,2.0));
+    this.sun=new T.DirectionalLight(0xffefd8,2.0);this.sun.castShadow=true;
+    this.sun.shadow.mapSize.set(1024,1024);this.sun.shadow.bias=-.00025;this.sun.shadow.normalBias=.5;
+    this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
+    this.mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    this.terrain=batch(this.scene,this.mat);this.infrastructure=batch(this.scene,this.mat);
+    this.legacyCars=batch(this.scene,this.mat);
+    this.transform=new T.Object3D();
+    this.staticInstances=new Map();this.vehicles=new Map();
+    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this.lost=true;});
+    canvas.addEventListener('webglcontextrestored',()=>{this.lost=false;this.key='';});
+    loadModels().then(library=>{
+      this.library=library;
+      for(const name of VEHICLE_NAMES)this.vehicles.set(name,new Instances(this.scene,library,name,8192));
+      this.ready=true;this.key='';
+    }).catch(error=>{this.error=String(error);console.error('Three.js local model loading failed:',error);});
+  }
+  instance(b,x,y,z,angle,w,h,l,tint=null){
+    this.transform.position.set(x,z,y);this.transform.rotation.set(0,angle,0);this.transform.scale.set(w,h,l);
+    this.transform.updateMatrix();b.add(this.transform.matrix,tint);
+  }
+  update(s,layer){
+    const key=[s.revision,s.seed,s.world?.width,s.world?.height,layer,this.ready].join(':');
+    if(this.key===key)return;
+    this.key=key;
+    for(const b of this.staticInstances.values())b.dispose();this.staticInstances.clear();
+    const terrain=new Mesh(),trees=[],m=new Mesh(),visible=p=>layer==='all'||Number(layer)===p.z;
+    terrainMesh(s,terrain,this.ready?t=>trees.push(t):null);
+    replace(this.terrain,terrain);
+    roadMesh(s,m,visible);buildingMesh(s,m,this.ready);railMesh(s,m,visible);
+    replace(this.infrastructure,m);
+    if(!this.ready)return;
+    const nodes=new Map(s.nodes.map(n=>[n.id,n]));
+    const groups=new Map();
+    const add=(name,p)=>{if(!groups.has(name))groups.set(name,[]);groups.get(name).push(p);};
+    for(const t of trees)add(t.variant,{x:t.x,y:t.y,z:t.z,angle:t.angle,w:t.r*2,h:t.h,l:t.r*2});
+    for(const b of s.buildings){
+      const n=nodes.get(b.node);if(!n)continue;
+      const name=b.kind==='home'?BUILDING_NAMES[b.id%3]:b.kind;
+      if(!this.library.has(name))continue;
+      const industrial=['industry','warehouse'].includes(b.kind),office=b.kind==='office',level=b.level||1;
+      const w=industrial?34:office?26:23,l=industrial?24:office?21:18,h=office?12+level*5:industrial?7+level*2:8+level*2;
+      const angle=Math.PI/2-Math.atan2(n.y-b.y,n.x-b.x);
+      add(name,{x:b.x,y:b.y,z:.2,angle,w,h,l});
+    }
+    for(const [name,items] of groups){
+      const b=new Instances(this.scene,this.library,name,Math.max(1,items.length));this.staticInstances.set(name,b);
+      for(const p of items)this.instance(b,p.x,p.y,p.z,p.angle,p.w,p.h,p.l);
+      b.end();
+    }
+  }
+  draw(s,R,now){
+    if(this.lost)return false;
+    const {w,h}=R,dpr=Math.min(1.5,R.dpr),zoom=R.cam.zoom;
+    if(this.w!==w||this.h!==h||this.dpr!==dpr){this.w=w;this.h=h;this.dpr=dpr;this.renderer.setPixelRatio(dpr);this.renderer.setSize(w,h,false);}
+    this.update(s,R.layer);
+    const a=R.cam.angle,tilt=R.tilt,si=Math.sin(tilt),co=Math.cos(tilt),sa=Math.sin(a),ca=Math.cos(a),camera=this.camera;
+    camera.left=-w/(2*zoom);camera.right=-camera.left;camera.top=h/(2*zoom);camera.bottom=-camera.top;
+    camera.position.set(R.cam.x+sa*si*6000,co*6000,R.cam.y+ca*si*6000);
+    camera.up.set(-sa*co,si,-ca*co);camera.lookAt(R.cam.x,0,R.cam.y);camera.updateProjectionMatrix();
+    // Local soft shadows only at useful detail distances. Far overview uses the ambient pass.
+    const shadow=zoom>.55;
+    this.renderer.shadowMap.enabled=shadow;
+    this.sun.castShadow=shadow;
+    this.sun.target.position.set(R.cam.x,0,R.cam.y);
+    this.sun.position.set(R.cam.x-300,550,R.cam.y-400);
+    const span=Math.min(1300,Math.max(120,Math.max(w,h)/zoom*.6));
+    Object.assign(this.sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:1,far:1800});
+    this.sun.shadow.camera.updateProjectionMatrix();
+    const ratio=clamp((now-R.received)/100,0,1);
+    this.legacyCars.visible=!this.ready;
+    if(!this.ready){const m=new Mesh();vehicleMesh(s,m,R.oldPositions,ratio,p=>R.visible(p),R.cam,w,h);replace(this.legacyCars,m);}
+    else{
+      for(const b of this.vehicles.values())b.begin();
+      const roads=new Map(s.roads.map(r=>[r.id,r]));
+      const reachX=w/zoom+180,reachY=h/zoom/Math.max(.3,co)+180;
+      for(const v of [...s.vehicles,...(s.parkedCars||[]),...(s.parkedBuses||[]),...(s.trains||[])]){
+        if(!R.visible(v))continue;
+        const o=R.oldPositions.get(v.id),close=o&&Math.hypot(v.x-o.x,v.y-o.y)<45;
+        const x=close?lerp(o.x,v.x,ratio):v.x,y=close?lerp(o.y,v.y,ratio):v.y;
+        if(Math.abs(x-R.cam.x)>reachX||Math.abs(y-R.cam.y)>reachY)continue;
+        let angle=v.angle||0;if(close&&Number.isFinite(o.angle))angle=o.angle+Math.atan2(Math.sin(angle-o.angle),Math.cos(angle-o.angle))*ratio;
+        const train=['rail','metro','freight'].includes(v.kind),name=train?(v.kind==='rail'?'train':v.kind):v.kind==='car'?(v.id%4===0?'suv':'car'):v.kind;
+        const b=this.vehicles.get(name);if(!b)continue;
+        const r=roads.get(Number(v.edge?.split(':')[0])),t=r?(v.edge.split(':')[1]==='-1'?1-v.pos/r.len:v.pos/r.len):0;
+        let z=r?roadElevation(r,s,clamp(t||0,0,1)):Math.max(.2,(v.z||0)*6+.2);
+        if(r?.kind==='tunnel'||v.z<0)z=.2;
+        const l=train?12:v.kind==='bus'?12:v.kind==='truck'?10:5.7,ww=train?3.6:v.kind==='car'?2.8:3.8,hh=train?3.8:v.kind==='car'?1.9:3.1;
+        for(let j=0;j<(train?3:1);j++){
+          const d=train?(j-1)*13:0;
+          this.instance(b,x+d*Math.cos(angle),y+d*Math.sin(angle),z,Math.PI/2-angle,ww,hh,l,v.kind==='car'?colors[v.id%colors.length]:null);
+        }
+      }
+      for(const b of this.vehicles.values())b.end();
+    }
+    this.renderer.render(this.scene,camera);return true;
+  }
+}

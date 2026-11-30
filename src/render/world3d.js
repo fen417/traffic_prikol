@@ -83,7 +83,7 @@ function roadElevation(r,s,t){
   if(r.kind==='bridge'&&Math.abs(z)<.01)z=5*Math.min(1,t*8,(1-t)*8);
   return z+.17
 }
-function terrainMesh(s,m){
+function terrainMesh(s,m,treeInstance=null){
   let b=s.world||{
     width:C.width,height:C.height
   },size=b.width>5000?130:48,seed=s.seed;
@@ -132,6 +132,7 @@ function terrainMesh(s,m){
     let px=x+(hash(ix,iy,seed+1)-.5)*step,py=y+(hash(ix,iy,seed+2)-.5)*step;
     if(inWater(s,px,py)||s.towns.some(t=>Math.hypot(t.x-px,t.y-py)<185)||s.buildings.some(b=>Math.hypot(b.x-px,b.y-py)<34)||s.roads.some(r=>roadNear(r,px,py,C.roads[r.type-1].width*.5+10)))continue;
     let h=terrainHeight(s,px,py),r=3+hash(ix,iy,seed+3)*5,th=r*2.9,col=shade(palette.tree,.8+u*.7);
+    if(treeInstance){treeInstance({x:px,y:py,z:h,r,h:th,variant:u>.23?'tree-oak':'tree-simple',angle:u*Math.PI*2});continue;}
     m.disc(px+3,py+4,h+.06,r*1.1,palette.shadow,6);
     m.box(px,py,h,.9,.9,th*.35,palette.trunk);
     m.cone(px,py,h+th*.12,r,th*.82,col,5);
@@ -211,7 +212,7 @@ function roadMesh(s,m,visible){
 const houseColors={
   home:['#e6d8b7','#c7bca3','#e6c9a0'],office:['#bdcbcd','#9ebac3','#d5d5c6'],shop:['#e3c3a3','#c69c8b','#e8d7bd'],industry:['#b0b8b1','#d1d4c9','#9da8a9'],warehouse:['#c6c8a8','#b3bdad','#c9c8bc']
 };
-function buildingMesh(s,m){
+function buildingMesh(s,m,plotsOnly=false){
   let nodes=new Map(s.nodes.map(n=>[n.id,n]));
   for(let b of s.buildings){
     let p=nodes.get(b.node);
@@ -222,6 +223,7 @@ function buildingMesh(s,m){
     m.strip(p,{
       x,y
     },4,.13,.13,rgb('#949b8b'));
+    if(plotsOnly)continue;
     m.box(x,y,.2,w,l,h,col,a);
  let roof=rgb(kind==='home'?['#a87051','#626e70','#a5a094'][b.id%3]:kind==='shop'?'#739ba0':industrial?'#788483':'#b9c9ca');
  if(kind==='home'){
@@ -413,3 +415,5 @@ export class World3D{
     return true
   }
 }
+
+export {Mesh,terrainMesh,roadMesh,buildingMesh,railMesh,vehicleMesh,roadElevation,terrainHeight,inWater,hash};

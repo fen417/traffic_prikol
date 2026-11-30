@@ -1,3 +1,4 @@
+import {ThreeWorld} from './three-world.js';
 import {
   CONFIG as C
 } from '../core/config.js';
@@ -16,7 +17,8 @@ export class Renderer {
     this.tilt=.64;
     this.use3D=true;
     try{
-      this.world3d=new World3D(document.getElementById('world3d'))
+      try{this.world3d=new ThreeWorld(document.getElementById('world3d'));}
+      catch(error){console.warn('Three.js unavailable, switching to legacy WebGL:',error.message);const previous=document.getElementById('world3d'),fresh=previous.cloneNode(false);previous.replaceWith(fresh);this.world3d=new World3D(fresh);}
     }catch(e){
       this.use3D=false;
       this.tilt=0;
