@@ -98,10 +98,10 @@ export class ThreeWorld{
   }
   draw(s,R,now){
     if(this.lost)return false;
-    const {w,h}=R,dpr=this.software?Math.min(.65,R.dpr):Math.min(1.5,R.dpr),zoom=R.cam.zoom;
+    const {w,h}=R,dpr=this.software?Math.min(.55,R.dpr):Math.min(1.5,R.dpr),zoom=R.cam.zoom;
     // Software rasterizers are a fallback, not a hardware benchmark. Avoid flooding their compositor.
-    if(this.software&&this.lastDraw!==undefined&&now-this.lastDraw<85&&this.ready)return true;
-    this.lastDraw=now;
+    if(this.software&&this.lastDraw!==undefined&&performance.now()-this.lastDraw<150&&this.ready)return true;
+    this.lastDraw=performance.now();
     if(this.w!==w||this.h!==h||this.dpr!==dpr){this.w=w;this.h=h;this.dpr=dpr;this.renderer.setPixelRatio(dpr);this.renderer.setSize(w,h,false);}
     this.update(s,R.layer);
     const a=R.cam.angle,tilt=R.tilt,si=Math.sin(tilt),co=Math.cos(tilt),sa=Math.sin(a),ca=Math.cos(a),camera=this.camera;
@@ -146,6 +146,6 @@ export class ThreeWorld{
       for(const b of this.vehicles.values())b.end();
     }
     this.waterMaterial.uniforms.uTime.value=now*.001;
-    this.renderer.render(this.scene,camera);return true;
+    this.renderer.render(this.scene,camera);if(this.software)this.lastDraw=performance.now();return true;
   }
 }

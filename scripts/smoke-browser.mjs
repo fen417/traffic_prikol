@@ -4,6 +4,7 @@ const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-g
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  page.setDefaultTimeout(60000);
+ const shot=async name=>{await page.evaluate(()=>window.__gameTest.capture(true));try{await page.screenshot({path:'artifacts/'+name+'.png',timeout:60000});}finally{await page.evaluate(()=>window.__gameTest.capture(false));}};
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.on('console',e=>{if(e.type()==='error'&&!e.location().url.includes('favicon'))errors.push(e.text())});
  await page.goto('http://127.0.0.1:8000/?test=1');
@@ -13,20 +14,22 @@ try{
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().assetError),null);
  await page.waitForTimeout(700);
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'native 3D context');
- await page.screenshot({path:'artifacts/overview.png'});
- await page.mouse.move(720,450);await page.mouse.wheel(0,-650);await page.waitForTimeout(650);await page.screenshot({path:'artifacts/detail.png',timeout:60000});
+ await shot('overview');
+ await page.mouse.move(720,450);await page.mouse.wheel(0,-650);await page.waitForTimeout(650);await shot('detail');
  await page.mouse.wheel(0,650);await page.waitForTimeout(650);
  await page.locator('[data-cat=traffic]').click();await page.locator('[data-tool=info]').click();await page.locator('[data-cat=road]').click();
  const before=await page.evaluate(()=>window.__gameTest.state().roads.length);
  await page.evaluate(()=>{let g=window.__gameTest,s=g.state(),a=s.towns[0],b=s.towns[1];g.send('build',{a,b,type:2,z:0})});
  await page.waitForFunction(n=>window.__gameTest.state().roads.length>n,before);
- await page.locator('#quickStats').click();await page.locator('#chart').waitFor({state:'visible'});await page.screenshot({path:'artifacts/statistics.png'});await page.locator('[data-close=modal]').click();
+ await page.locator('#quickStats').click();await page.locator('#chart').waitFor({state:'visible'});await shot('statistics');await page.locator('[data-close=modal]').click();
  await page.locator('#tilt').click();await page.locator('#rotate').click();
  await page.locator('#menuBtn').click();await page.locator('[data-new=sandbox]').click();
  await page.waitForFunction(()=>window.__gameTest.state().mode==='sandbox');
  await page.evaluate(()=>{let g=window.__gameTest,s=g.state();g.send('build',{a:s.towns[0],b:s.towns[1],type:2,z:0});g.send('speed',{value:4})});
  await page.waitForFunction(()=>window.__gameTest.state().vehicles.length>0,undefined,{timeout:25000});
- await page.waitForTimeout(500);await page.screenshot({path:'artifacts/traffic.png'});
+ await page.waitForTimeout(500);await shot('traffic');
+ assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'3D remained active after interactions');
+ assert.equal(await page.evaluate(()=>window.__gameTest.renderer().backend),'three');
  assert.deepEqual(errors,[],'browser errors');
  console.log('3D, simulation, road construction, catalog tabs, statistics, camera and sandbox passed');
 }finally{await browser.close()}
