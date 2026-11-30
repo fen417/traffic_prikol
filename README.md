@@ -22,3 +22,5 @@ GitHub Pages: Settings → Pages → Deploy from a branch → main / root. От�
 
 ### Graphics remaster (Three.js)
 Local Three.js r160 and Kenney CC0 GLB models, no CDN or build step. New terrain lighting, road ribbons, intersection surfaces, animated water, instancing, view culling and distant vehicle LOD. Legacy WebGL/2D fallback remains available. See CREDITS.md. A minibus model is used for buses; underground roads remain cutaway approximations. The 1,000-car hardware performance target has not been benchmarked.
+
+Городское окружение: разметка парковочных мест соответствует позиции машин, добавлены фонари и STOP-знаки, цвет 3D-светофоров связан с фазами симуляции. Парковочные поверхности визуальные — полноценный манёвр въезда/выезда пока не перенесён.

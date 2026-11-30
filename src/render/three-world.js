@@ -1,3 +1,5 @@
+import {parkingRequirements,renderParking} from './city-details.js';
+import {signalColor} from './signal-visuals.js';
 import {waterMaterial,makeWater} from './water.js';
 import {renderRoads} from './road-surfaces.js';
 import * as T from '../../vendor/three/three.module.min.js';
@@ -43,6 +45,11 @@ export class ThreeWorld{
     this.mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     this.terrain=batch(this.scene,this.mat);this.infrastructure=batch(this.scene,this.mat);
     this.legacyCars=batch(this.scene,this.mat);
+    this.parking=batch(this.scene,this.mat);this.parkingKey='';this.parkingCounts=new Map();this.signalSpecs=[];this.signalMeshes=new Map();
+    const lampShape=new T.SphereGeometry(.30,8,5);
+    for(const [name,color] of Object.entries({red:0xff4545,yellow:0xffcf46,green:0x68f29b,off:0x313b39})){
+      const lamp=new T.InstancedMesh(lampShape,new T.MeshBasicMaterial({color}),4096);lamp.count=0;lamp.frustumCulled=false;this.scene.add(lamp);this.signalMeshes.set(name,lamp);
+    }
     this.waterMaterial=waterMaterial();this.water=null;
     this.transform=new T.Object3D();
     this.staticInstances=new Map();this.vehicles=new Map();
@@ -73,7 +80,9 @@ export class ThreeWorld{
     replace(this.terrain,terrain);
     if(this.water){this.scene.remove(this.water);for(const m of this.water.children)m.geometry.dispose();}
     this.water=makeWater(s,this.waterMaterial);this.scene.add(this.water);
-    renderRoads(s,m,visible);buildingMesh(s,m,this.ready);railMesh(s,m,visible);
+    const details={props:[],signals:[]};renderRoads(s,m,visible,details);this.signalSpecs=details.signals;
+    buildingMesh(s,m,this.ready);railMesh(s,m,visible);
+    this.parkingKey='';this.signalKey='';
     replace(this.infrastructure,m);
     if(!this.ready)return;
     const nodes=new Map(s.nodes.map(n=>[n.id,n]));
@@ -90,11 +99,46 @@ export class ThreeWorld{
       const angle=Math.PI/2-Math.atan2(n.y-b.y,n.x-b.x);
       add(name,{x:b.x,y:b.y,z:.2,angle,w,h,l});
     }
+    for(const p of details.props)add(p.name,p);
     for(const [key,{name,items}] of groups){
       const b=new Instances(this.scene,this.library,name,Math.max(1,items.length),true,true);this.staticInstances.set(key,b);
       for(const p of items)this.instance(b,p.x,p.y,p.z,p.angle,p.w,p.h,p.l,p.tint||null);
       b.end();
     }
+  }
+  updateParking(s){
+    const mapId=[s.seed,s.mode,s.world?.width,s.world?.height].join(':');
+    if(this.parkingMap!==mapId||s.time<(this.parkingTime??0)){this.parkingCounts=new Map();this.parkingKey='';}
+    this.parkingMap=mapId;this.parkingTime=s.time;
+    const counts=parkingRequirements(s,this.parkingCounts);
+    const key=[s.revision,this.ready,...counts.entries()].join(':');
+    if(key===this.parkingKey)return;
+    this.parkingCounts=counts;this.parkingKey=key;
+    const m=new Mesh();this.parkingBays=renderParking(s,m,counts);replace(this.parking,m);
+  }
+  updateSignals(s,zoom){
+    const nodes=new Map(s.nodes.map(n=>[n.id,n]));
+    const visible=zoom>.52;
+    const states=this.signalSpecs.map(p=>signalColor(nodes.get(p.node)?.signal,p.road,s.time));
+    const key=[this.key,visible,...states].join(':');
+    if(key===this.signalKey)return;
+    this.signalKey=key;
+    const used=new Map([...this.signalMeshes.keys()].map(k=>[k,0]));
+    if(visible)for(let i=0;i<this.signalSpecs.length;i++){
+      const p=this.signalSpecs[i];
+      for(const [j,color] of ['green','yellow','red'].entries()){
+        const name=color===states[i]?color:'off',mesh=this.signalMeshes.get(name),index=used.get(name);
+        if(index>=mesh.instanceMatrix.count)continue;
+        // Spheres sit outside the housing in each of four directions; visible at every camera rotation.
+        for(const [dx,dz] of [[.48,0],[-.48,0],[0,.48],[0,-.48]]){
+          const k=used.get(name);if(k>=mesh.instanceMatrix.count)break;
+          this.transform.position.set(p.x+dx,p.z+j*.55,p.y+dz);
+          this.transform.rotation.set(0,0,0);this.transform.scale.set(1,1,1);this.transform.updateMatrix();
+          mesh.setMatrixAt(k,this.transform.matrix);used.set(name,k+1);
+        }
+      }
+    }
+    for(const [name,m] of this.signalMeshes){m.count=used.get(name);m.instanceMatrix.needsUpdate=true;}
   }
   draw(s,R,now){
     if(this.lost)return false;
@@ -104,6 +148,8 @@ export class ThreeWorld{
     this.lastDraw=performance.now();
     if(this.w!==w||this.h!==h||this.dpr!==dpr){this.w=w;this.h=h;this.dpr=dpr;this.renderer.setPixelRatio(dpr);this.renderer.setSize(w,h,false);}
     this.update(s,R.layer);
+    this.updateParking(s);this.parking.visible=R.layer==='all'||Number(R.layer)===0;
+    this.updateSignals(s,zoom);
     const a=R.cam.angle,tilt=R.tilt,si=Math.sin(tilt),co=Math.cos(tilt),sa=Math.sin(a),ca=Math.cos(a),camera=this.camera;
     camera.left=-w/(2*zoom);camera.right=-camera.left;camera.top=h/(2*zoom);camera.bottom=-camera.top;
     camera.position.set(R.cam.x+sa*si*6000,co*6000,R.cam.y+ca*si*6000);

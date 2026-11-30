@@ -1,3 +1,4 @@
+import {signalColor} from './signal-visuals.js';
 import {ThreeWorld} from './three-world.js';
 import {
   CONFIG as C
@@ -645,20 +646,13 @@ export class Renderer {
  for(let n of s.nodes){
       if(!this.visible(n))continue;
       if(n.signal){
-        let phases=n.signal.phases||[],total=phases.reduce((a,p)=>a+p.duration+3,0),time=total?((s.time+(n.signal.offset||0))%total+total)%total:0,phase=null,yellow=false;
-        for(let p of phases){
-          if(time<p.duration+3){
-            phase=p;
-            yellow=time>=p.duration;
-            break
-          }time-=p.duration+3
-        }for(let r of s.roads.filter(r=>r.a===n.id||r.b===n.id)){
+        for(let r of s.roads.filter(r=>r.a===n.id||r.b===n.id)){
           let p=r.a===n.id?r.points[1]:r.points.at(-2),a=Math.atan2(p.y-n.y,p.x-n.x),x=n.x+Math.cos(a)*12,y=n.y+Math.sin(a)*12;
           c.fillStyle='#263b34';
           c.beginPath();
           c.arc(x,y,4/z,0,Math.PI*2);
           c.fill();
-          c.fillStyle=phase?.roads.includes(r.id)?yellow?'#f1c24b':'#b7e57b':'#e36a55';
+          c.fillStyle={yellow:'#f1c24b',green:'#b7e57b',red:'#e36a55'}[signalColor(n.signal,r.id,s.time)];
           c.beginPath();
           c.arc(x,y,2/z,0,Math.PI*2);
           c.fill()

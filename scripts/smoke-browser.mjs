@@ -14,6 +14,7 @@ try{
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().assetError),null);
  await page.waitForTimeout(700);
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'native 3D context');
+ assert.ok(await page.evaluate(()=>window.__gameTest.renderer().parkingBays>0),'parking surfaces generated');
  await shot('overview');
  await page.mouse.move(720,450);await page.mouse.wheel(0,-650);await page.waitForTimeout(650);await shot('detail');
  await page.mouse.wheel(0,650);await page.waitForTimeout(650);

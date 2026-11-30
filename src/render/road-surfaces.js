@@ -55,7 +55,7 @@ function polygon(m,points,col){const p=hull(points);for(let i=1;i<p.length-1;i++
 function lineMarks(m,r,s,start,end,offset,width=.22){
   for(let d=Math.ceil(start/12)*12;d<end;d+=12)ribbon(m,r,s,d,Math.min(end,d+6),offset,width,.05,paint);
 }
-export function renderRoads(s,m,visible){
+export function renderRoads(s,m,visible,details=null){
   const nodes=new Map(s.nodes.map(n=>[n.id,n])),approaches=new Map(),roads=[];
   for(const r of s.roads){
     if(!visible(r)||!C.roads[r.type-1]||r.points.length<2)continue;
@@ -112,6 +112,15 @@ export function renderRoads(s,m,visible){
         m.box(q.x,q.y,z-.65,3.1,w*.76,.45,concrete,Math.atan2(q.dy,q.dx));
       }
     }
+    if(details&&!tunnel&&!elevated&&r.type>=2&&r.type<=8){
+      for(let d=start+24;d<end-18;d+=85){
+        const q=p.frame(d);
+        if(!s.buildings.some(b=>Math.hypot(b.x-q.x,b.y-q.y)<115))continue;
+        const side=Math.round(d/85)%2?1:-1,pt=section(road,d,side*(w/2+1.25),height(road,s,d));
+        if(s.buildings.some(b=>Math.hypot(b.x-pt[0],b.y-pt[1])<23))continue;
+        details.props.push({name:'street-lamp',x:pt[0],y:pt[1],z:pt[2],angle:Math.atan2(q.dy,q.dx)+(side>0?0:Math.PI),w:2.7,h:6.5,l:2.7});
+      }
+    }
     if(tunnel){
       for(const d of [start,end]){
         const q=p.frame(d),a=Math.atan2(q.dy,q.dx),z=height(road,s,d);
@@ -130,12 +139,16 @@ export function renderRoads(s,m,visible){
       border.push(section(road,d,-w/2-1.4,z-.03),section(road,d,w/2+1.4,z-.03));
     }
     polygon(m,border,curb);polygon(m,surface,asphalt);
-    if(n.signal){
-      for(const {road,atStart} of entries){
-        const d=atStart?road.start:road.end,p=section(road,d,road.t.width*.5+2,height(road,s,d));
-        m.box(p[0],p[1],p[2],.4,.4,4.8,steel);
-        m.box(p[0],p[1],p[2]+3.8,.8,.8,1.35,rgb('#283334'));
-        m.box(p[0],p[1],p[2]+4.7,.86,.86,.2,rgb('#b44937'));
+    for(const {road,atStart} of entries){
+      if(atStart&&!road.t.backward)continue;
+      const d=atStart?road.start:road.end,p=section(road,d,(atStart?-1:1)*(road.t.width*.5+1.2),height(road,s,d));
+      const q=road.path.frame(d),angle=Math.atan2(q.dy,q.dx)+(atStart?Math.PI:0);
+      if(n.signal){
+        m.box(p[0],p[1],p[2],.28,.28,4.2,steel);
+        m.box(p[0],p[1],p[2]+3.9,.83,.83,1.8,rgb('#263136'),angle);
+        if(details)details.signals.push({node:n.id,road:road.r.id,x:p[0],y:p[1],z:p[2]+4.18});
+      }else if(details&&n.priority?.[road.r.id]==='stop'){
+        details.props.push({name:'stop-sign',x:p[0],y:p[1],z:p[2],angle:Math.PI/2-angle,w:1.15,h:3.1,l:.5});
       }
     }
   }

@@ -11,3 +11,5 @@
 - Traffic Architect is a visual reference only; no assets or code from that game are included.
 
 The original colormap PNG files from City Kit Industrial and Train Kit are stored alongside the respective GLBs in their own folders, preserving the authored materials.
+
+- City Kit Roads (https://kenney.nl/assets/city-kit-roads), CC0: light-curved.glb (street-lamp), road-sign-stop.glb (stop-sign), from Hidencod/tge-assets.
