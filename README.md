@@ -3,7 +3,7 @@
 
 ## Запуск
 `python -m http.server 8000` → http://localhost:8000/
-GitHub Pages: Settings → Pages → GitHub Actions (или Deploy from a branch → main / root).
+GitHub Pages: Settings → Pages → Deploy from a branch → main / root. Отдельный workflow проверяет игру.
 Тесты: `node --test`.
 
 ## Управление
@@ -12,4 +12,4 @@ GitHub Pages: Settings → Pages → GitHub Actions (или Deploy from a branch
 Начните с соединения трёх поселений, затем запустите время.
 
 ## Статус
-0.1.0 — играбельная основа. См. [PROGRESS.md](PROGRESS.md) для полной матрицы готовности.
+0.3.0 — визуальная переработка и развитие транспортных механик. См. [PROGRESS.md](PROGRESS.md) для полной матрицы готовности.

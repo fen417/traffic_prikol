@@ -4,7 +4,7 @@ const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-g
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- page.on('console',e=>{if(e.type()==='error'&&!e.text().includes('favicon'))errors.push(e.text())});
+ page.on('console',e=>{if(e.type()==='error'&&!e.location().url.includes('favicon'))errors.push(e.text())});
  await page.goto('http://127.0.0.1:8000/?test=1');
  await page.waitForFunction(()=>window.__gameTest?.state()?.towns?.length===3);
  await page.waitForTimeout(1000);
