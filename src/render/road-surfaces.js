@@ -1,5 +1,5 @@
 import {CONFIG as C} from '../core/config.js';
-import {roadElevation,inWater,terrainHeight} from './world3d.js';
+import {terrainHeight} from './world3d.js';
 
 const rgb=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255];
 const asphalt=rgb('#3a4147'),gravel=rgb('#b5a58c'),curb=rgb('#c5c9c0'),walk=rgb('#a9afa8'),paint=rgb('#f2f2df'),median=rgb('#879e6d'),concrete=rgb('#8d9698'),steel=rgb('#bfc9cd');
@@ -11,13 +11,15 @@ function path(points){
   const len=lengths.at(-1);
   function at(d){
     d=clamp(d,0,len);
-    let i=1;while(i<lengths.length-1&&lengths[i]<d)i++;
+    let lo=1,hi=lengths.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(lengths[mid]<d)lo=mid+1;else hi=mid;}const i=lo;
     const a=points[i-1],b=points[i],t=(d-lengths[i-1])/Math.max(.001,lengths[i]-lengths[i-1]);
     return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
   }
+  const frames=new Map();
   function frame(d){
+    if(frames.has(d))return frames.get(d);
     const p=at(d),a=at(Math.max(0,d-.5)),b=at(Math.min(len,d+.5));
-    const u=unit(b.x-a.x,b.y-a.y);return {...p,dx:u.x,dy:u.y};
+    const u=unit(b.x-a.x,b.y-a.y),f={...p,dx:u.x,dy:u.y};frames.set(d,f);return f;
   }
   return {len,at,frame,lengths};
 }
@@ -26,24 +28,57 @@ function section(road,d,offset,z){
   return [p.x-p.dy*offset,p.y+p.dx*offset,z];
 }
 function height(road,s,d){
-  let z=roadElevation(road.r,s,d/road.path.len);
-  return road.tunnel?Math.max(.18,z):z;
+  if(road.heights.has(d))return road.heights.get(d);
+  const t=d/road.path.len;
+  let z=(road.za+(road.zb-road.za)*t)*6;
+  if(road.r.kind==='bridge'&&Math.abs(z)<.01)z=5*Math.min(1,t*8,(1-t)*8);
+  z+=.17;
+  if(road.tunnel)z=Math.max(.18,z);
+  road.heights.set(d,z);return z;
 }
-// The same sampled cross-sections are shared by every ribbon, so adjacent faces meet.
+// Use original curve vertices and long segments on flat ground. Only the bridge
+// profile needs extra breakpoints: the deck and all details share its piecewise slope.
+function samples(road,start,end){
+  const ds=[start,...road.path.lengths.filter(d=>d>start+.001&&d<end-.001),end];
+  if(road.r.kind==='bridge')for(const d of [road.path.len/8,road.path.len*7/8])if(d>start&&d<end)ds.push(d);
+  return [...new Set(ds)].sort((a,b)=>a-b);
+}
 function ribbon(m,road,s,start,end,offset,width,raise,col){
   if(end-start<.01||width<=0)return;
-  const ds=[start,...road.path.lengths.filter(d=>d>start+.001&&d<end-.001),end];
-  const samples=[start];
-  for(let i=1;i<ds.length;i++){
-    const a=ds[i-1],b=ds[i],n=Math.max(1,Math.ceil((b-a)/7));
-    for(let j=1;j<=n;j++)samples.push(a+(b-a)*j/n);
-  }
   let prev=null;
-  for(const d of samples){
+  for(const d of samples(road,start,end)){
     const z=height(road,s,d)+raise,a=section(road,d,offset-width/2,z),b=section(road,d,offset+width/2,z);
     if(prev)m.quad(prev[0],prev[1],b,a,col);
     prev=[a,b];
   }
+}
+function wall(m,road,s,start,end,offset,base,top,col){
+  if(end-start<.01)return;
+  let prev=null;
+  for(const d of samples(road,start,end)){
+    const z=height(road,s,d),a=section(road,d,offset,z+base),b=section(road,d,offset,z+top);
+    if(prev)m.quad(prev[0],a,b,prev[1],col);
+    prev=[a,b];
+  }
+}
+export function junctionRadius(arms){
+  if(arms.length<2)return 0;
+  const maxWidth=Math.max(...arms.map(a=>a.width));
+  let radius=maxWidth*.62+1.8;
+  // Acute branches need longer transitions so asphalt ribbons are not coplanar.
+  for(let i=0;i<arms.length;i++)for(let j=i+1;j<arms.length;j++){
+    const angle=Math.acos(clamp(Math.cos(arms[i].angle-arms[j].angle),-1,1));
+    radius=Math.max(radius,Math.min(maxWidth*4,(arms[i].width+arms[j].width+5)/(4*Math.max(.12,Math.sin(angle/2)))));
+  }
+  return radius;
+}
+function pointSegmentDistance(p,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);
+  return Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t);
+}
+function supportClear(q,road,roads){
+  return !roads.some(other=>other!==road&&!other.tunnel&&other.za===0&&other.zb===0&&!other.elevated&&
+    other.r.points.slice(1).some((p,i)=>pointSegmentDistance(q,other.r.points[i],p)<other.t.width/2+2.5));
 }
 function hull(points){
   const ps=points.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
@@ -60,7 +95,7 @@ export function renderRoads(s,m,visible,details=null){
   for(const r of s.roads){
     if(!visible(r)||!C.roads[r.type-1]||r.points.length<2)continue;
     const p=path(r.points);if(p.len<.01)continue;
-    const road={r,path:p,t:C.roads[r.type-1],elevated:r.z>0||r.kind==='bridge'||r.kind==='elevated',tunnel:r.z<0||r.kind==='tunnel'};
+    const road={r,path:p,t:C.roads[r.type-1],za:nodes.get(r.a)?.z??r.z,zb:nodes.get(r.b)?.z??r.z,heights:new Map(),elevated:r.z>0||r.kind==='bridge'||r.kind==='elevated',tunnel:r.z<0||r.kind==='tunnel'};
     roads.push(road);
     for(const [id,atStart] of [[r.a,true],[r.b,false]]){
       if(!approaches.has(id))approaches.set(id,[]);
@@ -69,9 +104,9 @@ export function renderRoads(s,m,visible,details=null){
   }
   for(const [id,entries] of approaches){
     // Trim at a common joint; one polygon owns the intersection instead of overlapping road caps.
-    const maxWidth=Math.max(...entries.map(e=>e.road.t.width));
+    const requested=junctionRadius(entries.map(({road,atStart})=>{const q=road.path.frame(atStart?0:road.path.len);return {width:road.t.width,angle:Math.atan2(q.dy,q.dx)+(atStart?0:Math.PI)};}));
     for(const e of entries){
-      const radius=entries.length>1?Math.min(e.road.path.len*.38,maxWidth*.62+1.8):0;
+      const radius=Math.min(e.road.path.len*.38,requested);
       if(e.atStart)e.road.start=radius;else e.road.end=e.road.path.len-radius;
     }
   }
@@ -101,15 +136,29 @@ export function renderRoads(s,m,visible,details=null){
     if((approaches.get(r.b)?.length||0)>2&&r.type!==1)ribbon(m,road,s,Math.max(start,end-1),end,t.backward?w*.25:0,t.backward?w*.46:w*.9,.06,paint);
     if(t.backward&&(approaches.get(r.a)?.length||0)>2&&r.type!==1)ribbon(m,road,s,start,Math.min(end,start+1),-w*.25,w*.46,.06,paint);
     if(elevated){
+      // Solid deck with underside and vertical fascia, guard rails and piers.
+      ribbon(m,road,s,start,end,0,w+1.2,-.72,concrete);
       for(const side of [-1,1]){
-        ribbon(m,road,s,start,end,side*(w*.5+.25),.5,.22,steel);
-        ribbon(m,road,s,start,end,side*(w*.5+.25),.48,-.32,concrete);
+        const offset=side*(w*.5+.6);
+        wall(m,road,s,start,end,offset,-.72,-.025,concrete);
+        wall(m,road,s,start,end,side*(w*.5+.28),.10,.86,steel);
+        ribbon(m,road,s,start,end,side*(w*.5+.28),.32,.86,steel);
+        for(let d=start+3;d<end;d+=12){
+          const q=p.frame(d),z=height(road,s,d),pt=section(road,d,side*(w*.5+.28),z);
+          m.box(pt[0],pt[1],z,.25,.25,.87,steel);
+        }
       }
       for(let d=start+18;d<end-8;d+=38){
         const q=p.frame(d),z=height(road,s,d),ground=terrainHeight(s,q.x,q.y);
-        if(z-ground<1.5)continue;
-        m.box(q.x,q.y,ground,2.6,2.6,Math.max(.1,z-ground-.4),concrete);
-        m.box(q.x,q.y,z-.65,3.1,w*.76,.45,concrete,Math.atan2(q.dy,q.dx));
+        if(z-ground<2||!supportClear(q,road,roads))continue;
+        const angle=Math.atan2(q.dy,q.dx),cross=Math.min(w*.23,6);
+        for(const offset of w>19?[-cross,cross]:[0]){
+          const pt=section(road,d,offset,ground);
+          if(!supportClear({x:pt[0],y:pt[1]},road,roads))continue;
+          m.box(pt[0],pt[1],ground,2.8,3.2,Math.max(.1,z-ground-.92),concrete,angle);
+          m.box(pt[0],pt[1],ground,4.5,4.5,.35,concrete,angle);
+        }
+        m.box(q.x,q.y,z-1.05,3.4,w*.79,.36,concrete,angle);
       }
     }
     if(details&&!tunnel&&!elevated&&r.type>=2&&r.type<=8){
@@ -122,10 +171,23 @@ export function renderRoads(s,m,visible,details=null){
       }
     }
     if(tunnel){
-      for(const d of [start,end]){
+      // Portal only at the boundary of a tunnel chain, never between two tunnel sections.
+      for(const [d,id] of [[start,r.a],[end,r.b]]){
+        if((approaches.get(id)||[]).filter(e=>e.road.tunnel).length>1)continue;
         const q=p.frame(d),a=Math.atan2(q.dy,q.dx),z=height(road,s,d);
-        for(const sign of [-1,1])m.box(q.x-q.dy*sign*(w*.5+.3),q.y+q.dx*sign*(w*.5+.3),z,2.5,1.5,5.4,concrete,a);
-        m.box(q.x,q.y,z+5,2.5,w+2,1.2,concrete,a);
+        for(const sign of [-1,1]){
+          m.box(q.x-q.dy*sign*(w*.5+.65),q.y+q.dx*sign*(w*.5+.65),z,3.2,1.8,4.4,concrete,a);
+          const inner=section(road,d,sign*(w*.5+.1),z);
+          m.box(inner[0],inner[1],z,2.6,.3,4.3,rgb('#495456'),a);
+        }
+        // Arched concrete lintel above the opening.
+        for(let k=0;k<12;k++){
+          const v0=Math.PI*k/12,v1=Math.PI*(k+1)/12;
+          const arch=(v,out,depth)=>[q.x-q.dy*Math.cos(v)*(w*.5+.15+out)+q.dx*depth,q.y+q.dx*Math.cos(v)*(w*.5+.15+out)+q.dy*depth,z+4.2+Math.sin(v)*(2.2+out)];
+          for(const depth of [-1.6,1.6])m.quad(arch(v0,0,depth),arch(v1,0,depth),arch(v1,.85,depth),arch(v0,.85,depth),concrete);
+          m.quad(arch(v0,0,-1.6),arch(v0,0,1.6),arch(v1,0,1.6),arch(v1,0,-1.6),rgb('#495456'));
+          m.quad(arch(v0,.85,-1.6),arch(v0,.85,1.6),arch(v1,.85,1.6),arch(v1,.85,-1.6),concrete);
+        }
       }
     }
   }
