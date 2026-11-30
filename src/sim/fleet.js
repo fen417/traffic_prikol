@@ -1,3 +1,4 @@
+import {bayPose} from './parking-layout.js';
 // Persistent private fleet and trip lifecycle. Times are simulation seconds.
 export function fleetCapacity(b) {
   return (b.kind === 'home' ? 8 : b.kind === 'warehouse' ? 5 : b.kind === 'industry' ? 4 : 0) * (b.level || 1);
@@ -66,13 +67,9 @@ export function parkedPrivateCars(s) {
     const at=buildings.get(a.carAt);
     if(!at)continue;
     const n=a.parkingSlot??a.slot??0;
-    // Provisional parking rows. Dedicated driveway geometry is a separate pass.
-    const node=nodes.get(at.node),angle=Math.atan2(at.y-(node?.y??at.y),at.x-(node?.x??at.x));
-    const side=(n%5-2)*5,depth=15+Math.floor(n/5)*12;
+    const node=nodes.get(at.node)||at;
     out.push({id:a.id,fleetId:a.id,owner:a.owner,kind:a.kind,parked:true,
-      parkingSlot:n,parkingBuilding:at.id,x:at.x+Math.cos(angle)*depth-Math.sin(angle)*side,
-      y:at.y+Math.sin(angle)*depth+Math.cos(angle)*side,z:node?.z||0,
-      angle:angle+Math.PI/2,speed:0,wait:0,travel:0,created:s.time,
+      parkingSlot:n,parkingBuilding:at.id,...bayPose(at,node,n),speed:0,wait:0,travel:0,created:s.time,
       origin:a.location,destination:a.owner,purpose:a.purpose,ready:a.ready,state:a.state});
   }
   return out;
