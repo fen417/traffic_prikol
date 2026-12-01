@@ -11,8 +11,8 @@ export function waterMaterial(){
     float shallow=1.-smoothstep(0.,18.,edge);
     float wave=sin(vMap.x*.075+vMap.y*.048+uTime*.65)*.5+sin(vMap.y*.13-vMap.x*.037-uTime*.42)*.3;
     float phase=vMap.y*.31+vMap.x*.17+uTime*.85+wave*2.;
-    float filter=1.-smoothstep(.3,2.,fwidth(phase));
-    float ripple=smoothstep(.84,1.,sin(phase))*filter*uDetail;
+    float waveAA=1.-smoothstep(.3,2.,fwidth(phase));
+    float ripple=smoothstep(.84,1.,sin(phase))*waveAA*uDetail;
     vec3 c=mix(vec3(.048,.132,.18),vec3(.19,.31,.25),shallow*.80);
     c+=wave*.016+ripple*.035;
     float foam=(1.-smoothstep(.35,1.35,edge))* (.45+.35*sin(vMap.x*.26+vMap.y*.34+uTime*.65));
