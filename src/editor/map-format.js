@@ -40,5 +40,7 @@ export function importMap(data,E,mode='sandbox',difficulty='normal'){
   s.districts=clone(data.districts||[]);
   let ids=[...s.nodes,...s.roads,...s.towns,...s.buildings,...s.lines,...s.transit.stations,...s.transit.tracks,...s.districts].map(x=>x.id);
   s.nextId=Math.max(0,...ids)+1;
-  return E.validate(s)
+  const validated=E.validate(s);
+  validated.restartMap={map:exportMap(validated),mode,difficulty};
+  return validated
 }

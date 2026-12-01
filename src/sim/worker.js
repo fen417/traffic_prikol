@@ -13,7 +13,7 @@ import {
 import {
   buildStation,buildTrack,addRailLine,removeLine,ensureTransit,erasePrivateBuilding
 } from './transit.js';
-let s=E.initial(),g=E.graph(s),undo=[],redo=[],last=performance.now(),acc=0,lastGraph=null,revision=0,lastHistory=null;
+let s=E.initial(),g=E.graph(s),undo=[],redo=[],last=performance.now(),acc=0,lastGraph=null,revision=0,lastHistory=null,editRevision=0;
 const copy=x=>structuredClone(x),send=(type,data)=>postMessage({
   type,...data
 });
@@ -60,8 +60,8 @@ function update(){
   lastHistory=h;
   send('state',{
     state:{
-      ...E.snapshot(s,g,include),revision
-    },undo:undo.length,redo:redo.length
+      ...E.snapshot(s,g,include),restartMap:undefined,imported:!!s.restartMap,revision
+    },undo:undo.length,redo:redo.length,editRevision
   })
 }
 onmessage=({
@@ -414,7 +414,7 @@ case 'building':r=transact(()=>{
       });
       break;
 case 'serialize':send('save',{
-        request:m.request,state:copy(s)
+        request:m.request,state:copy(s),editRevision
       });
       return;
 case 'load':{
@@ -429,6 +429,12 @@ case 'load':{
         acc=0;
         break
       }
+case 'restart':{
+        const original=s.restartMap;
+        const v=original?importMap(original.map,E,original.mode,original.difficulty):E.initial(s.seed,s.mode,s.challenge,s.difficulty,s.world?.width);
+        if(!original)v.parkingManeuvers=s.mode==='sandbox'&&s.parkingManeuvers===true;
+        s=v;g=E.graph(s);E.recalc(s,g);undo=[];redo=[];acc=0;lastHistory=null;break;
+      }
 case 'continueChallenge':s.mode='sandbox';
       s.stage=8;
       s.unlocks='all';
@@ -437,8 +443,9 @@ case 'continueChallenge':s.mode='sandbox';
 default:r={
         ok:false,error:'Неизвестная команда'
       };
-    }send('result',{
-      op:m.op,result:r
+    }if(r.ok&&!['pause','speed','new','load','loadMap','restart'].includes(m.op))editRevision++;
+    send('result',{
+      op:m.op,result:r,time:s.time,editRevision
     });
     update()
   }catch(e){

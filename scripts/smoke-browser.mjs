@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
- const page=await browser.newPage({viewport:{width:1440,height:900}});
+ const page=await browser.newPage({viewport:{width:1440,height:900}});page.on('dialog',d=>d.accept());
  page.setDefaultTimeout(60000);
  const shot=async name=>{await page.evaluate(()=>window.__gameTest.capture(true));try{await page.screenshot({path:'artifacts/'+name+'.png',timeout:60000});}finally{await page.evaluate(()=>window.__gameTest.capture(false));}};
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
