@@ -1,40 +1,40 @@
 import {segmentHitsTerrain,length,dist} from './geometry.js';
 export const SCENARIOS=[
  {
-  name:'Два берега',en:'Two towns',goal:'Соедините две независимые сети',angles:[180,0],target:30,limit:260,budget:18000,stage:2
+  name:'Два берега',en:'Two towns',goal:'Соедините две независимые сети',goalEn:"Connect two independent road networks",angles:[180,0],target:30,limit:260,budget:18000,stage:2
 },
  {
-  name:'Три подхода',en:'Three approaches',goal:'Объедините три подхода в один узел',angles:[180,0,270],target:40,limit:300,budget:22000,stage:3
+  name:'Три подхода',en:'Three approaches',goal:'Объедините три подхода в один узел',goalEn:"Connect three approaches at one junction",angles:[180,0,270],target:40,limit:300,budget:22000,stage:3
 },
  {
-  name:'Четыре направления',en:'Four directions',goal:'Обслужите четыре направления',angles:[0,90,180,270],target:50,limit:340,budget:26000,stage:5
+  name:'Четыре направления',en:'Four directions',goal:'Обслужите четыре направления',goalEn:"Serve traffic in four directions",angles:[0,90,180,270],target:50,limit:340,budget:26000,stage:5
 },
  {
-  name:'Связь пригородов',en:'Suburban links',goal:'Распределите трафик между смещёнными подходами',angles:[12,112,195,285],target:60,limit:380,budget:28000,stage:5,offset:true
+  name:'Связь пригородов',en:'Suburban links',goal:'Распределите трафик между смещёнными подходами',goalEn:"Distribute traffic between offset approaches",angles:[12,112,195,285],target:60,limit:380,budget:28000,stage:5,offset:true
 },
  {
-  name:'Мост через реку',en:'River crossing',goal:'Постройте мост и пропустите поток через реку',angles:[180,0],target:40,limit:320,budget:35000,stage:5,river:true,require:'bridge'
+  name:'Мост через реку',en:'River crossing',goal:'Постройте мост и пропустите поток через реку',goalEn:"Build a bridge and carry traffic across the river",angles:[180,0],target:40,limit:320,budget:35000,stage:5,river:true,require:'bridge'
 },
  {
-  name:'Кольцевой узел',en:'Roundabout',goal:'Создайте кольцо из односторонних дорог',angles:[0,90,180,270],target:65,limit:420,budget:35000,stage:6,require:'ring'
+  name:'Кольцевой узел',en:'Roundabout',goal:'Создайте кольцо из односторонних дорог',goalEn:"Build a circulating one-way roundabout",angles:[0,90,180,270],target:65,limit:420,budget:35000,stage:6,require:'ring'
 },
  {
-  name:'Слияние шоссе',en:'Highway merge',goal:'Организуйте безопасное слияние трёх магистралей',angles:[180,0,225],target:70,limit:420,budget:55000,stage:7,highway:true
+  name:'Слияние шоссе',en:'Highway merge',goal:'Организуйте безопасное слияние трёх магистралей',goalEn:"Organize a safe merge of three highways",angles:[180,0,225],target:70,limit:420,budget:55000,stage:7,highway:true
 },
  {
-  name:'Труба',en:'Trumpet',goal:'Соедините три магистрали развязкой разных уровней',angles:[180,0,270],target:80,limit:470,budget:105000,stage:8,highway:true,require:'grade'
+  name:'Труба',en:'Trumpet',goal:'Соедините три магистрали развязкой разных уровней',goalEn:"Connect three highways with a grade-separated interchange",angles:[180,0,270],target:80,limit:470,budget:105000,stage:8,highway:true,require:'grade'
 },
  {
-  name:'Клевер',en:'Cloverleaf',goal:'Разделите пересекающиеся магистрали по высоте',angles:[0,90,180,270],target:85,limit:510,budget:140000,stage:8,highway:true,require:'grade'
+  name:'Клевер',en:'Cloverleaf',goal:'Разделите пересекающиеся магистрали по высоте',goalEn:"Separate crossing highways vertically",angles:[0,90,180,270],target:85,limit:510,budget:140000,stage:8,highway:true,require:'grade'
 },
  {
-  name:'Ромб',en:'Diamond',goal:'Подключите местную дорогу к скоростной магистрали',angles:[0,90,180,270],target:90,limit:530,budget:110000,stage:8,highway:true,require:'grade',local:true
+  name:'Ромб',en:'Diamond',goal:'Подключите местную дорогу к скоростной магистрали',goalEn:"Connect a local road to a motorway",angles:[0,90,180,270],target:90,limit:530,budget:110000,stage:8,highway:true,require:'grade',local:true
 },
  {
-  name:'Железнодорожный переезд',en:'Rail crossing',goal:'Разведите железную дорогу и автомобильные потоки',angles:[0,90,180,270],target:95,limit:560,budget:90000,stage:8,require:'grade',rail:true
+  name:'Железнодорожный переезд',en:'Rail crossing',goal:'Разведите железную дорогу и автомобильные потоки',goalEn:"Separate railway and road traffic",angles:[0,90,180,270],target:95,limit:560,budget:90000,stage:8,require:'grade',rail:true
 },
  {
-  name:'Транспортный каскад',en:'Interchange cascade',goal:'Свяжите пять поселений и два узла',angles:[0,65,145,215,290],target:120,limit:650,budget:120000,stage:8,highway:true,cascade:true
+  name:'Транспортный каскад',en:'Interchange cascade',goal:'Свяжите пять поселений и два узла',goalEn:"Connect five towns and two junctions",angles:[0,65,145,215,290],target:120,limit:650,budget:120000,stage:8,highway:true,cascade:true
 }
 ];
 export const TRAINING=[{
@@ -51,7 +51,7 @@ export function setupScenario(s,api,training=false){
     x:1800,y:1200
   };
   s.scenario={
-    name:d.name,en:d.en,goal:d.goal,require:d.require||null,budget:d.budget,approaches:[]
+    name:d.name,en:d.en,goal:d.goal,goalEn:d.goalEn,require:d.require||null,budget:d.budget,approaches:[]
   };
   s.target=d.target;
   s.limit=d.limit;
