@@ -39,7 +39,7 @@ try{
  await page.waitForFunction(n=>window.__gameTest.state().roads.length>n,before);
  await page.locator('#quickStats').click();await page.locator('#chart').waitFor({state:'visible'});await shot('statistics');await page.locator('[data-close=modal]').click();
  await page.locator('#tilt').click();await page.locator('#rotate').click();
- await page.locator('#menuBtn').click();await page.locator('#saveMenu').click();await page.locator('[data-save="1"]').click();await page.locator('[data-load="1"]:enabled').waitFor();await page.locator('[data-close=modal]').click();
+ await page.locator('#menuBtn').click();await page.locator('#saveMenu').click();await page.locator('[data-save="1"]').click();await page.locator('[data-load="1"]:enabled').waitFor();assert.ok(await page.locator('.saveThumb svg').count()>0);await page.locator('[data-close=modal]').click();
  await page.locator('#newGameMenu').click();await page.locator('[data-setup-mode=sandbox]').click();await page.locator('#physicalParking').check();await page.locator('#startGame').click();
  await page.waitForFunction(()=>window.__gameTest.state().mode==='sandbox'&&window.__gameTest.state().parkingManeuvers===true);
  await page.evaluate(()=>{let g=window.__gameTest,s=g.state();g.send('build',{a:s.towns[0],b:s.towns[1],type:2,z:0});g.send('speed',{value:4})});
@@ -47,7 +47,7 @@ try{
  await page.waitForTimeout(500);await shot('traffic');
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'3D remained active after interactions');
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().backend),'three');
- await page.reload();await page.locator('#continueSave:enabled').waitFor();await page.locator('#continueSave').click();await page.locator('#menu').waitFor({state:'hidden'});await page.waitForFunction(()=>window.__gameTest.state()?.mode==='campaign');
+ await page.evaluate(()=>window.__gameTest.send('pause',{value:true}));await page.reload();await page.locator('#continueSave:enabled').waitFor();await page.locator('#saveMenu').click();await page.locator('[data-load="1"]:enabled').click();await page.locator('#menu').waitFor({state:'hidden'});await page.waitForFunction(n=>window.__gameTest.state()?.mode==='campaign'&&window.__gameTest.state()?.roads.length>n,before);await page.locator('#menuBtn').click();await page.locator('#continueSave:enabled').click();await page.locator('#menu').waitFor({state:'hidden'});
  assert.deepEqual(errors,[],'browser errors');
  console.log('3D, simulation, road construction, catalog tabs, statistics, camera and sandbox passed');
 }finally{await browser.close()}

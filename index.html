@@ -10,13 +10,13 @@
     <div class="frontContent">
       <div class="frontIntro"><span class="frontEyebrow" data-menu-ru="ТРАНСПОРТНЫЙ СИМУЛЯТОР" data-menu-en="TRANSPORT SIMULATOR">ТРАНСПОРТНЫЙ СИМУЛЯТОР</span><h1 id="frontTitle" data-menu-ru="Развязка" data-menu-en="Interchange">Развязка</h1><p data-menu-ru="Спроектируй дороги. Управляй потоком. Развивай город." data-menu-en="Design roads. Manage traffic. Grow your city.">Спроектируй дороги. Управляй потоком. Развивай город.</p></div>
       <nav class="frontNav" aria-label="Главное меню">
-        <button id="resume" class="frontAction primary" disabled><span data-menu-ru="Вернуться в игру" data-menu-en="Resume current game">Вернуться в игру</span><span>→</span></button>
+        <button id="resume" class="frontAction primary" disabled hidden><span data-menu-ru="Вернуться в игру" data-menu-en="Resume current game">Вернуться в игру</span><span>→</span></button>
         <button id="continueSave" class="frontAction" disabled><span data-menu-ru="Продолжить сохранение" data-menu-en="Continue saved game">Продолжить сохранение</span><span>→</span></button>
         <button id="newGameMenu" class="frontAction"><span data-menu-ru="Новая игра" data-menu-en="New game">Новая игра</span><span>＋</span></button>
         <button id="saveMenu" class="frontAction"><span data-menu-ru="Сохранения" data-menu-en="Save games">Сохранения</span><span>↗</span></button>
         <button id="settingsMenu" class="frontAction"><span data-menu-ru="Настройки" data-menu-en="Settings">Настройки</span><span>⚙</span></button>
         <button id="profileMenu" class="frontAction"><span data-menu-ru="Достижения" data-menu-en="Achievements">Достижения</span><span>◇</span></button>
-        <button id="statsMenu" class="frontAction" disabled><span data-menu-ru="Аналитика текущей игры" data-menu-en="Current game statistics">Аналитика текущей игры</span><span>▥</span></button>
+        <button id="statsMenu" class="frontAction" disabled hidden><span data-menu-ru="Аналитика текущей игры" data-menu-en="Current game statistics">Аналитика текущей игры</span><span>▥</span></button>
       </nav>
     </div>
     <div class="frontSave"><small data-menu-ru="ПОСЛЕДНЕЕ СОХРАНЕНИЕ" data-menu-en="LATEST SAVE">ПОСЛЕДНЕЕ СОХРАНЕНИЕ</small><div id="latestSavePreview" class="frontSavePreview"></div><strong id="latestSaveTitle">—</strong><p id="latestSaveMeta">Проверка локальных сохранений…</p></div>
@@ -34,12 +34,12 @@
     </div>
     <div class="setupOptions">
       <h3 data-menu-ru="Параметры карты" data-menu-en="Map parameters">Параметры карты</h3>
-      <label class="setupField"><span data-menu-ru="Зерно генерации" data-menu-en="Map seed">Зерно генерации</span><div class="seedRow"><input id="seed" type="number" value="417"><button id="randomSeed" type="button" data-menu-ru="Случайно" data-menu-en="Random">Случайно</button></div></label>
+      <label class="setupField"><span data-menu-ru="Зерно генерации" data-menu-en="Map seed">Зерно генерации</span><div class="seedRow"><input id="seed" type="number" min="0" max="4294967295" step="1" value="417"><button id="randomSeed" type="button" data-menu-ru="Случайно" data-menu-en="Random">Случайно</button></div></label>
       <label class="setupField"><span data-menu-ru="Размер карты" data-menu-en="Map size">Размер карты</span><select id="mapSize"><option value="3600">3.6 × 2.4 км</option><option value="18000">18 × 18 км</option></select><small id="sizeHelp"></small></label>
       <label class="setupField"><span data-menu-ru="Сложность" data-menu-en="Difficulty">Сложность</span><select id="difficulty"><option value="easy" data-menu-ru="Лёгкая" data-menu-en="Easy">Лёгкая</option><option value="normal" selected data-menu-ru="Обычная" data-menu-en="Normal">Обычная</option><option value="hard" data-menu-ru="Сложная" data-menu-en="Hard">Сложная</option></select></label>
       <div id="scenarioOptions" hidden><label class="setupField"><span data-menu-ru="Задача" data-menu-en="Scenario">Задача</span><select id="scenarioChoice"></select></label><div id="scenarioDetails" class="setupNotice"></div></div>
       <label id="parkingOption" class="setupToggle" hidden><input id="physicalParking" type="checkbox"><span><b data-menu-ru="Физические парковки" data-menu-en="Physical parking">Физические парковки</b><small data-menu-ru="Экспериментально · только песочница. Снижает пропускную способность." data-menu-en="Experimental · sandbox only. Reduces throughput.">Экспериментально · только песочница. Снижает пропускную способность.</small></span></label>
-      <div id="setupNotice" class="setupNotice"></div>
+      <div id="setupNotice" class="setupNotice"></div><p id="replaceNotice" class="setupReplace" hidden data-menu-ru="Новая партия заменит текущую. При необходимости сначала сохрани игру в ручной слот." data-menu-en="A new game replaces the current session. Save it to a manual slot first if needed.">Новая партия заменит текущую. При необходимости сначала сохрани игру в ручной слот.</p>
       <button id="startGame" class="primary setupStart" data-menu-ru="Начать игру →" data-menu-en="Start game →">Начать игру →</button>
     </div>
   </div>
