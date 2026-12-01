@@ -272,6 +272,16 @@ export function railEntryFree(t,seg,id){
   const track=t.tracks.find(x=>x.id===seg?.id);if(!track)return false;
   return !t.fleet.some(o=>o.id!==id&&o.running&&o.path?.[o.trackIndex]?.id===seg.id&&(o.path[o.trackIndex].a===seg.a?o.progress<38:track.tracks===1));
 }
+// Acquire the entire single-track leg before leaving a scheduled stop.
+// Per-segment locks alone allow two trains to meet nose-to-nose at an
+// intermediate station where neither is scheduled to stop.
+export function railLegFree(t,path,id){
+  const single=new Set(t.tracks.filter(x=>x.tracks===1).map(x=>x.id));
+  const ownSingle=path.filter(x=>single.has(x.id));
+  if(!ownSingle.length)return true;
+  const nodes=new Set(ownSingle.flatMap(x=>[x.a,x.b]));
+  return !t.fleet.some(f=>f.id!==id&&f.running&&f.path?.slice(f.trackIndex||0).some(x=>single.has(x.id)&&(nodes.has(x.a)||nodes.has(x.b))));
+}
 export function stepTransit(s,g,dt,C,route,loads){
   let t=ensureTransit(s),physical=null;
   for(let l of s.lines){
@@ -313,7 +323,7 @@ export function stepTransit(s,g,dt,C,route,loads){
  if(!f.running){
         if(s.time<f.ready)continue;
         let p=lineLeg(s,g,l,f.stopIndex,route);
-        if(!p||!railEntryFree(t,p.path[0],f.id))continue;
+        if(!p||!railLegFree(t,p.path,f.id)||!railEntryFree(t,p.path[0],f.id))continue;
         board(s,l,f,l.stops[f.stopIndex]);
         f.path=p.path;
         f.trackIndex=0;
