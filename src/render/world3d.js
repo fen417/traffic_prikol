@@ -1,3 +1,4 @@
+import {landscapeTone,forestDensity} from './landscape.js';
 import {terrainHeight} from '../sim/geometry.js';
 import {BoundsGrid} from './mesh-chunks.js';
 // Lightweight orthographic 3D renderer, independent from simulation. All meshes are original procedural geometry.
@@ -83,7 +84,7 @@ function roadElevation(r,s,t){
 function terrainMesh(s,m,treeInstance=null,options={}){
   let b=s.world||{
     width:C.width,height:C.height
-  },size=b.width>5000?130:48,seed=s.seed;
+  },size=b.width>5000?108:36,seed=s.seed;
  if(options.ground!==false){
  for(let y=0;
   y<b.height;
@@ -91,26 +92,17 @@ function terrainMesh(s,m,treeInstance=null,options={}){
   x<b.width;
   x+=size){
     let x2=Math.min(b.width,x+size),y2=Math.min(b.height,y+size),a=terrainHeight(s,x,y),d=terrainHeight(s,x2,y2),c=terrainHeight(s,x2,y),e=terrainHeight(s,x,y2),k=.96+hash(x/size|0,y/size|0,seed)*.09;
-    let col=shade(palette.grass,k);
-    if(Math.max(a,c,d,e)>5)col=shade(rgb('#b7bb91'),k*(.96+clamp((a-e)/size,-.2,.2)));
-    if(treeInstance){
-      const tone=(px,py,h)=>{
-        const macro=.51+.22*Math.sin(px/280+seed*.13)+.18*Math.cos(py/310+px/430)+.09*Math.sin((px+py)/125);
-        const grain=.012*Math.sin(px*.041+py*.017);
-        const green=rgb('#8eab66'),meadow=rgb('#b5c58a'),rock=rgb('#b9b49a'),u=clamp(macro+grain,0,1),slope=clamp((h-8)/65,0,1);
-        return green.map((v,i)=>mix(mix(v,meadow[i],u),rock[i],slope));
-      };
-      const ca=tone(x,y,a),cb=tone(x2,y,c),cc=tone(x2,y2,d),cd=tone(x,y2,e);
-      m.triColors([x,y,a],[x2,y,c],[x2,y2,d],ca,cb,cc);
-      m.triColors([x,y,a],[x2,y2,d],[x,y2,e],ca,cc,cd);
-    }else{
-      m.tri([x,y,a],[x2,y,c],[x2,y2,d],col);
-      m.tri([x,y,a],[x2,y2,d],[x,y2,e],shade(col,.99));
-    }
+    const tone=(px,py,h)=>{
+      const dx=(terrainHeight(s,px+4,py)-terrainHeight(s,px-4,py))/8,dy=(terrainHeight(s,px,py+4)-terrainHeight(s,px,py-4))/8;
+      return landscapeTone(px,py,h,Math.hypot(dx,dy),seed);
+    };
+    const ca=tone(x,y,a),cb=tone(x2,y,c),cc=tone(x2,y2,d),cd=tone(x,y2,e);
+    m.triColors([x,y,a],[x2,y,c],[x2,y2,d],ca,cb,cc);
+    m.triColors([x,y,a],[x2,y2,d],[x,y2,e],ca,cc,cd);
   }
  for(let t of s.terrain){
     if(t.kind==='river'){
-      m.quad([t.x-3,t.y,.22],[t.x+t.w+3,t.y,.22],[t.x+t.w+3,t.y+t.h,.22],[t.x-3,t.y+t.h,.22],rgb('#d3d6ac'));
+      for(const side of [-1,1]){const x=side<0?t.x:t.x+t.w,outer=clamp(x+side*7,0,b.width),inner=clamp(x+side*2,0,b.width);m.quad([x,t.y,.20],[inner,t.y,.20],[inner,t.y+t.h,.20],[x,t.y+t.h,.20],rgb('#9a9475'));m.quad([inner,t.y,.19],[outer,t.y,.19],[outer,t.y+t.h,.19],[inner,t.y+t.h,.19],rgb('#b7b18a'));}
       m.quad([t.x,t.y,.35],[t.x+t.w,t.y,.35],[t.x+t.w,t.y+t.h,.35],[t.x,t.y+t.h,.35],palette.water);
       for(let y=t.y+20;
       y<t.y+t.h;
@@ -125,7 +117,7 @@ function terrainMesh(s,m,treeInstance=null,options={}){
       i++){
         let a=i*Math.PI/36,b=(i+1)*Math.PI/36;
         let p=(k,r,z)=>[t.x+Math.cos(k)*t.w/2*r,t.y+Math.sin(k)*t.h/2*r,z];
-        m.quad(p(a,1.035,.22),p(b,1.035,.22),p(b,.96,.22),p(a,.96,.22),rgb('#d5d8ae'));
+        m.quad(p(a,1.055,.19),p(b,1.055,.19),p(b,1.018,.19),p(a,1.018,.19),rgb('#b6b18a'));m.quad(p(a,1.018,.21),p(b,1.018,.21),p(b,.96,.21),p(a,.96,.21),rgb('#9b9577'));
         m.tri([t.x,t.y,.35],p(a,1,.35),p(b,1,.35),shade(palette.water,.97+.05*Math.sin(a)))
       }
     }
@@ -140,20 +132,21 @@ function terrainMesh(s,m,treeInstance=null,options={}){
  for(const r of s.roads){const pad=(C.roads[r.type-1]?.width||12)*.5+10;
    for(let i=1;i<r.points.length;i++){const a=r.points[i-1],b=r.points[i];obstacles.insert({kind:'segment',points:[a,b],pad},Math.min(a.x,b.x)-pad,Math.min(a.y,b.y)-pad,Math.max(a.x,b.x)+pad,Math.max(a.y,b.y)+pad);}
  }
- let step=b.width>5000?100:28;
+ let step=b.width>5000?90:24;
   for(let y=step/2;
   y<b.height;
   y+=step)for(let x=step/2;
   x<b.width;
   x+=step){
-    let ix=x/step|0,iy=y/step|0,u=hash(ix,iy,seed),forest=.5+.23*Math.sin(x/240+seed)+.23*Math.cos(y/190+x/500);
-    if(treeInstance?u>Math.pow(Math.max(0,forest),2)*.76:u>forest*.48)continue;
+    let ix=x/step|0,iy=y/step|0,u=hash(ix,iy,seed),forest=forestDensity(x,y,seed);
+    if(u>forest*(treeInstance?1:.76))continue;
     let px=x+(hash(ix,iy,seed+1)-.5)*step,py=y+(hash(ix,iy,seed+2)-.5)*step;
-    if(inWater(s,px,py)||obstacles.at(px,py).some(o=>o.kind==='circle'?Math.hypot(o.o.x-px,o.o.y-py)<o.r:roadNear(o,px,py,o.pad)))continue;
+    if(px<8||py<8||px>b.width-8||py>b.height-8||inWater(s,px,py)||obstacles.at(px,py).some(o=>o.kind==='circle'?Math.hypot(o.o.x-px,o.o.y-py)<o.r:roadNear(o,px,py,o.pad)))continue;
     let h=terrainHeight(s,px,py),r=3+hash(ix,iy,seed+3)*5,th=r*2.9,col=shade(palette.tree,.8+u*.7);
     if(treeInstance){
-      const v=hash(ix,iy,seed+11),pine=v<.76;
-      treeInstance({x:px,y:py,z:h,r:r*(pine?.84:1.12),h:th*(pine?1.35:1),variant:pine?'tree-simple':'tree-oak',angle:v*Math.PI*2,tint:hash(ix,iy,seed+13)});
+      const v=hash(ix,iy,seed+11),pine=v<.43,shrub=v>.88;
+      if(h>55&&v>.38)continue;
+      treeInstance({x:px,y:py,z:h,r:r*(shrub?.56:pine?.83:1.12),h:th*(shrub?.24:pine?1.32:.95),variant:pine?'tree-simple':'tree-oak',angle:v*Math.PI*2,tint:hash(ix,iy,seed+13)});
       continue;
     }
     m.disc(px+3,py+4,h+.06,r*1.1,palette.shadow,6);

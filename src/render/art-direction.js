@@ -22,24 +22,34 @@ export function applyLight(world,mode,time,camera,zoom){
   world.renderer.setClearColor(new T.Color('#657d87').lerp(new T.Color('#a0b592'),p.day));
   world.waterMaterial.uniforms.uDay.value=.48+.52*p.day;
   world.waterMaterial.uniforms.uWarm.value=p.warm;
-  world.terrainDetail.value=clamp((zoom-.24)/.8,0,1);
+  world.terrainDetail.value=clamp((zoom-.24)/.8,0,1)*(world.detailQuality==='low'?0:1);
   return p;
 }
 // World-space material detail fades with zoom. No texture downloads or repeated mesh tiles.
-export function terrainMaterial(detail){
-  const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  material.onBeforeCompile=shader=>{
-    shader.uniforms.uDetail=detail;
-    shader.vertexShader='varying vec2 vLandscape;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLandscape=(modelMatrix*vec4(position,1.0)).xz;');
-    shader.fragmentShader='varying vec2 vLandscape; uniform float uDetail;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      float bands=sin(vLandscape.x*.063+sin(vLandscape.y*.021)*2.1)*sin(vLandscape.y*.052);
-      float fine=sin(vLandscape.x*1.73+vLandscape.y*.91)*sin(vLandscape.y*2.17-vLandscape.x*.46);
-      float grain=(bands*.045+fine*.035)*uDetail;
-      diffuseColor.rgb*=1.0+grain;`);
-  };
-  material.customProgramCacheKey=()=> 'interchange-landscape-v1';
-  return material;
+// World-space value noise with derivative-based filtering to avoid shimmer.
+const noiseGLSL=`
+float mapHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float mapNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mapHash(i),mapHash(i+vec2(1,0)),f.x),mix(mapHash(i+vec2(0,1)),mapHash(i+vec2(1,1)),f.x),f.y);}
+float filteredNoise(vec2 p){float footprint=max(length(dFdx(p)),length(dFdy(p)));return (mapNoise(p)-.5)*(1.-smoothstep(.25,1.2,footprint));}
+`;
+function detailMaterial(detail,road){
+ const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+ material.onBeforeCompile=shader=>{
+   shader.uniforms.uDetail=detail;
+   shader.vertexShader='varying vec3 vMapDetail;\\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\\nvMapDetail=(modelMatrix*vec4(position,1.0)).xyz;');
+   shader.fragmentShader='varying vec3 vMapDetail; uniform float uDetail;\\n'+noiseGLSL+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+     vec2 p=vMapDetail.xz;
+     float macro=filteredNoise(p*.065);
+     float fine=filteredNoise(p*.57);
+     float micro=filteredNoise(p*2.1);
+     ${road?'float mask=1.-smoothstep(.12,.38,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))); diffuseColor.rgb*=1.+uDetail*mask*(macro*.12+fine*.16+micro*.12);':'diffuseColor.rgb*=1.+macro*.09+uDetail*(fine*.20+micro*.13);'}
+   `);
+ };
+ material.customProgramCacheKey=()=>road?'interchange-road-v2':'interchange-landscape-v2';
+ return material;
 }
+export function terrainMaterial(detail){return detailMaterial(detail,false);}
+export function roadMaterial(detail){return detailMaterial(detail,true);}
 export function contactTexture(){
   const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
   const c=canvas.getContext('2d'),g=c.createRadialGradient(32,32,5,32,32,32);

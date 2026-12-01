@@ -1,5 +1,5 @@
 import {partitionTriangles} from './mesh-chunks.js';
-import {applyLight,terrainMaterial,contactTexture} from './art-direction.js';
+import {applyLight,terrainMaterial,roadMaterial,contactTexture} from './art-direction.js';
 import {parkingRequirements,renderParking,renderNeighborhoods} from './city-details.js';
 import {signalColor} from './signal-visuals.js';
 import {waterMaterial,makeWater} from './water.js';
@@ -54,7 +54,7 @@ export class ThreeWorld{
     this.sun.shadow.radius=3;this.scene.add(this.sun,this.sun.target);
     this.mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     this.terrainDetail={value:0};this.terrainMat=terrainMaterial(this.terrainDetail);
-    this.terrain=new T.Group();this.infrastructure=new T.Group();this.scene.add(this.terrain,this.infrastructure);this.terrainKey='';
+    this.roadMat=roadMaterial(this.terrainDetail);this.terrain=new T.Group();this.infrastructure=new T.Group();this.roadSurfaces=new T.Group();this.scene.add(this.terrain,this.infrastructure,this.roadSurfaces);this.terrainKey='';
     this.contactMap=contactTexture();this.contactMesh=null;this.lightMode='day';
     this.legacyCars=batch(this.scene,this.mat);
     this.parking=batch(this.scene,this.mat);this.parkingKey='';this.parkingCounts=new Map();this.signalSpecs=[];this.signalMeshes=new Map();
@@ -99,7 +99,7 @@ export class ThreeWorld{
       this.terrainKey=landKey;
     }
     if(this.ready)terrainMesh(s,new Mesh(),t=>trees.push(t),{ground:false});
-    const details={props:[],signals:[]};renderRoads(s,m,visible,details);this.signalSpecs=details.signals;
+    const details={props:[],signals:[]},roadsMesh=new Mesh();renderRoads(s,roadsMesh,visible,details);replaceChunks(this.roadSurfaces,roadsMesh.a,this.roadMat);this.signalSpecs=details.signals;
     buildingMesh(s,m,this.ready);railMesh(s,m,visible);
     const neighborhoods=this.ready?renderNeighborhoods(s,m):{props:[],plots:0};
     this.neighborhoodPlots=neighborhoods.plots;this.neighborhoodProps=neighborhoods.props.length;
@@ -118,7 +118,7 @@ export class ThreeWorld{
     const nodes=new Map(s.nodes.map(n=>[n.id,n]));
     const groups=new Map();
     const add=(name,p)=>{const key=name+':'+Math.floor(p.x/1000)+':'+Math.floor(p.y/1000);if(!groups.has(key))groups.set(key,{name,items:[]});groups.get(key).items.push(p);};
-    const foliage=['#c3c78b','#aebd83','#c8cf9b','#b3bf89'].map(c=>new T.Color(c));
+    const foliage=['#e0e7b5','#b9c58d','#d7ce92','#a3b78e'].map(c=>new T.Color(c));
     for(const t of trees)add(t.variant,{x:t.x,y:t.y,z:t.z,angle:t.angle,w:t.r*2,h:t.h,l:t.r*2,tint:foliage[Math.min(3,Math.floor(t.tint*4))]});
     for(const b of s.buildings){
       const n=nodes.get(b.node);if(!n)continue;
@@ -185,7 +185,7 @@ export class ThreeWorld{
     camera.position.set(R.cam.x+sa*si*6000,co*6000,R.cam.y+ca*si*6000);
     camera.up.set(-sa*co,si,-ca*co);camera.lookAt(R.cam.x,0,R.cam.y);camera.updateProjectionMatrix();
     // Local soft shadows only at useful detail distances. Far overview uses the ambient pass.
-    const quality=R.graphicsQuality||'balanced';
+    const quality=R.graphicsQuality||'balanced';this.detailQuality=quality;
     const shadow=zoom>(quality==='high'?.56:.85)&&quality!=='low'&&!this.software;
     this.renderer.shadowMap.enabled=shadow;
     this.sun.castShadow=shadow;
@@ -224,7 +224,7 @@ export class ThreeWorld{
       }
       for(const b of this.vehicles.values())b.end();
     }
-    this.waterMaterial.uniforms.uTime.value=now*.001;
+    this.waterMaterial.uniforms.uTime.value=now*.001;this.waterMaterial.uniforms.uDetail.value=quality==='low'?0:1;
     this.renderer.render(this.scene,camera);if(this.software)this.lastDraw=performance.now();return true;
   }
 }
