@@ -99,7 +99,7 @@ export function validateSave(raw,C){
     if(!ls.has(f.line)||!array(f.onboard,200)||!Number.isInteger(f.stopIndex)||f.stopIndex<0||!finite(f.ready)||!finite(f.progress)||f.path&&!array(f.path,10000))fail('состав')
   }
  s.parkingManeuvers=s.mode==='sandbox'&&s.parkingManeuvers===true;
-  for(const b of s.buildings)for(const a of b.fleet){delete a.reservedParking;if(a.tow){const t=a.tow;if(a.state!=='stranded'||!a.stranded||!object(t)||!object(t.from)||!object(t.to)||!pos(t.from)||!pos(t.to)||!bs.has(t.building)||!integer(t.slot)||!finite(t.start)||!finite(t.end)||t.end<=t.start)fail('эвакуация машины');a.reservedParking={building:t.building,slot:t.slot};}}
+  for(const b of s.buildings)for(const a of b.fleet){delete a.reservedParking;if(a.tow){const t=a.tow;if(a.state!=='stranded'||!a.stranded||!object(t)||!object(t.from)||!object(t.to)||!pos(t.from)||!pos(t.to)||!bs.has(t.building)||(!Number.isSafeInteger(t.slot)||t.slot<0||t.slot>10000)||!finite(t.start)||!finite(t.end)||t.end<=t.start)fail('эвакуация машины');a.reservedParking={building:t.building,slot:t.slot};}}
   const parkingAgents=new Map(s.buildings.flatMap(b=>b.fleet.map(a=>[a.id,a]))),reserved=new Set();
  for(let v of s.vehicles){
     unique(v);

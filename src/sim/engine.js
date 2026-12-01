@@ -859,12 +859,17 @@ export function engineFactory(C){
     }let loads=new Map(),groups=new Map(),reserved=new Set(),done=new Set(),trains=trainPositions(s);
     const physical=occupancyIndex(g,s.parkingManeuvers?[...s.vehicles,...parkedPrivateCars(s).filter(v=>!v.towing)]:s.vehicles,s.time-dt);
     for(const v of s.vehicles){
+      if(s.parkingManeuvers&&v.fleetId&&v.blocked&&!v.parking&&!v.turn){
+        v.blockedSince??=s.time;
+        if(s.time-v.blockedSince>=45){const a=fleetAgent(s,v.fleetId),p=vehiclePoint(g,v,s.time);if(a&&p){a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true,strandedAt:s.time-30};done.add(v.id);physical.remove(v.id);continue;}}
+      }else delete v.blockedSince;
       if(v.parking){
         const t=v.parking,before=t.progress;
         const delta=Math.min(parkingSpeed(t)*dt,t.reversing?t.progress:t.len-t.progress);
         t.progress+=t.reversing?-delta:delta;const p=parkingPoint(t);
         if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;updateDelay(v,dt,'parking',null,g.edges.get(v.edge)?.road,g.edges.get(v.edge)?.road);}
         else{physical.put(v,p);v.speed=delta/dt;v.travel+=delta;updateDelay(v,dt,null,null,null,g.edges.get(v.edge)?.road);}
+        if(v.parkingRecovery&&v.delayStreak>45){const a=fleetAgent(s,v.fleetId),pos=parkingPoint(t);if(a){delete a.reservedParking;delete v.parking;delete v.parkingRecovery;a.state='stranded';a.stranded={...v,...pos,center:pos,speed:0,blocked:true,strandedAt:s.time-30};done.add(v.id);physical.remove(v.id);continue;}}
         if(t.reversing&&t.progress<=1e-6){
           const a=fleetAgent(s,v.fleetId);if(a){a.state='parked';a.location=t.building;a.ready=s.time+5;delete a.reservedParking;}
           done.add(v.id);delete v.parking;delete v.parkingRecovery;

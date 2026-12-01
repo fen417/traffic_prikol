@@ -53,7 +53,7 @@ export function parkingSamples(t){
   if(!list){list=[];for(let d=0;d<t.len+2;d+=2){const pos=Math.min(d,t.len);list.push({d:pos,p:parkingPoint(t,pos)});}cachedSamples.set(t.pieces,list);}
   return list;
 }
-export function parkingSpeed(t){let d=t.progress;for(const part of t.pieces){if(d<part.len)return part.reverse?5:10;d-=part.len;}return 5;}
+export function parkingSpeed(t){let d=t.progress;for(const part of t.pieces){if(d<part.len)return part.reverse?6:13;d-=part.len;}return 6;}
 export function planParking(s,g,b,agent,lane,phase,physical,slots){
   const n=g.ns.get(b.node);if(!n)return null;
   const candidates=phase==='exit'?[agent.parkingSlot??agent.slot??0]:Array.from({length:Math.min(36,slots.size+10)},(_,i)=>i).filter(i=>!slots.has(i));

@@ -13,3 +13,14 @@ test('comparison: experimental physical parking versus normal traffic',()=>{
  console.log('PARKING_COMPARISON',JSON.stringify({type,normal:results[0],physical:results[1],ratio:results[1]/Math.max(1,results[0])}));assert.ok(results[0]>0&&results[1]>0);
  }
 });
+
+test('road demolition during departure preserves vehicle and returns along parking path',()=>{
+ const s=E.initial(417,'sandbox');s.parkingManeuvers=true;for(const t of s.towns.slice(1))assert.ok(E.build(s,{a:s.towns[0],b:t,type:2,z:0}).ok);
+ let g=E.graph(s);E.recalc(s,g);let v;
+ for(let i=0;i<2000;i++){g=E.tick(s,g);v=s.vehicles.find(v=>v.parking?.phase==='exit'&&v.parking.progress>3);if(v)break;}
+ assert.ok(v);const id=v.id,road=g.edges.get(v.edge).road,old=g;assert.ok(E.modify(s,{op:'delete',id:road}).ok);g=E.graph(s);E.recalc(s,g,old);
+ assert.ok(s.vehicles.find(x=>x.id===id)?.parkingRecovery);
+ const restored=E.validate(s);assert.ok(restored.vehicles.find(x=>x.id===id)?.parkingRecovery);
+ for(let i=0;i<1600;i++)g=E.tick(s,g);
+ const a=s.buildings.flatMap(b=>b.fleet).find(a=>a.id===id);assert.ok(a);assert.ok(!s.vehicles.find(x=>x.id===id)?.parkingRecovery);
+});
