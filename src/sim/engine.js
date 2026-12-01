@@ -187,7 +187,7 @@ export function engineFactory(C){
     };
     prepareJunctions(g,type);
     g.crossings=crossings(s,g,intersect);
-    if(s.scenario?.require)g.scenarioRoads=scenarioFeatureRoads(s,g,type);
+    if(s.scenario?.require)g.scenarioRoads=scenarioFeatureRoads(s,g,type,route);
     return g
   }
  function districtAllows(d,k){

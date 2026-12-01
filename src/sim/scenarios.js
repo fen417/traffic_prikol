@@ -51,7 +51,7 @@ export function setupScenario(s,api,training=false){
     x:1800,y:1200
   };
   s.scenario={
-    name:d.name,en:d.en,goal:d.goal,require:d.require||null,budget:d.budget
+    name:d.name,en:d.en,goal:d.goal,require:d.require||null,budget:d.budget,approaches:[]
   };
   s.target=d.target;
   s.limit=d.limit;
@@ -67,7 +67,8 @@ export function setupScenario(s,api,training=false){
     const localIds=new Set(s.buildings.filter(b=>b.town===t.id&&b.node!==n.id).map(b=>b.node));
     const approach=s.nodes.filter(q=>localIds.has(q.id)).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0]||n;
     road(s,approach,p,d.highway&&(!d.local||i%2===0)?9:2);
-    ends.push(p)
+    ends.push(p);
+    s.scenario.approaches.push({node:p.id,town:t.id,angle:a});
   }if(d.river)s.terrain.push({
     kind:'river',x:1760,y:0,w:80,h:2400
   });
@@ -101,7 +102,52 @@ function segmentIntersection(a,b,c,d){
  return t>=0&&t<=1&&u>=0&&u<=1?{t,u}:null;
 }
 function roadPath(s,g,r){const ps=g.geometry.get(r.id)?.p||[],a=g.ns.get(r.a),b=g.ns.get(r.b),len=length(ps);let d=0;return ps.map((p,i)=>{if(i)d+=dist(ps[i-1],p);return {...p,z:a.z+(b.z-a.z)*d/Math.max(.001,len)};});}
-export function scenarioFeatureRoads(s,g,type){
+function interchangeKind(s){
+ const name=s.scenario?.en;
+ return name==='Trumpet'?'trumpet':name==='Cloverleaf'||name==='Interchange tutorial'?'clover':null;
+}
+function scenarioArms(s,g){
+ const saved=s.scenario?.approaches;
+ if(Array.isArray(saved)&&saved.length===s.towns.length&&saved.every(a=>g.ns.has(a.node)))return saved;
+ // Old saves have no approach metadata: use the original town centres.
+ const cx=s.towns.reduce((v,t)=>v+t.x,0)/s.towns.length,cy=s.towns.reduce((v,t)=>v+t.y,0)/s.towns.length;
+ return s.towns.filter(t=>g.ns.has(t.center)).map(t=>({node:t.center,town:t.id,angle:Math.atan2(t.y-cy,t.x-cx)}));
+}
+function routeCorridor(g,route,a,b){
+ const p=route(g,a.node,b.node,'car'),q=route(g,b.node,a.node,'car');
+ if(!p?.length||!q?.length)return null;
+ const edges=[...p,...q].map(k=>g.edges.get(k)).filter(Boolean);
+ return {roads:new Set(edges.map(e=>e.road)),nodes:new Set(edges.flatMap(e=>[e.a,e.b])),paths:[p,q]};
+}
+function interchangeRoads(s,g,route,paths,crosses){
+ const ids=new Set(),kind=interchangeKind(s),arms=scenarioArms(s,g);
+ if(arms.length!==(kind==='trumpet'?3:4)||!route)return ids;
+ for(const a of arms)for(const b of arms)if(a!==b&&!route(g,a.node,b.node,'car')?.length)return ids;
+ const sep=(a,b)=>Math.abs(Math.atan2(Math.sin(a.angle-b.angle),Math.cos(a.angle-b.angle)));
+ let pair=[0,1];for(let i=0;i<arms.length;i++)for(let j=i+1;j<arms.length;j++)if(sep(arms[i],arms[j])>sep(arms[pair[0]],arms[pair[1]])+1e-6)pair=[i,j];
+ const main=routeCorridor(g,route,arms[pair[0]],arms[pair[1]]);if(!main)return ids;
+ const others=arms.filter((_,i)=>!pair.includes(i));
+ const byId=new Map(paths.map(p=>[p.r.id,p]));
+ const crossing=(one,two)=>{const matched=[];for(const i of one.roads)for(const j of two.roads){if(i===j)continue;const a=byId.get(i),b=byId.get(j);if(!a||!b||[a.r.a,a.r.b].some(n=>n===b.r.a||n===b.r.b))continue;if(crosses(a.p,b.p))matched.push([i,j]);}return matched;};
+ if(kind==='clover'){
+   const other=routeCorridor(g,route,...others);
+   if(!other||[...main.nodes].some(n=>other.nodes.has(n)))return ids;
+   const pairs=crossing(main,other);
+   if(!pairs.length)return ids;
+   for(const [a,b] of pairs){ids.add(a);ids.add(b);}
+ }else{
+   // The stem must connect both directions of the main road. At least one
+   // of its transfer corridors must cross the through carriageway at a
+   // different height, via roads that are not part of the through route.
+   for(const i of pair){
+     const branch=routeCorridor(g,route,others[0],arms[i]);if(!branch)continue;
+     const independent={roads:new Set([...branch.roads].filter(r=>!main.roads.has(r)))};
+     for(const [a,b] of crossing(main,independent)){ids.add(a);ids.add(b);}
+   }
+ }
+ return ids;
+}
+export function scenarioFeatureRoads(s,g,type,route){
  const require=s.scenario?.require,ids=new Set();
  if(!require)return ids;
  if(require==='bridge'){
@@ -128,8 +174,12 @@ export function scenarioFeatureRoads(s,g,type){
      if(component.size<3)continue;
      const cycle=rs.filter(r=>component.has(r.a)&&component.has(r.b));
      if(cycle.length!==component.size||[...component].some(n=>cycle.filter(r=>r.a===n).length!==1||cycle.filter(r=>r.b===n).length!==1))continue;
-     const approaches=new Set();for(const r of s.roads){if(component.has(r.a)!==component.has(r.b))approaches.add(component.has(r.a)?r.a:r.b);}
-     if(approaches.size<3)continue;
+     // A common external entry/exit junction is valid: count actual
+     // connections and directionality, not distinct attachment vertices.
+     const approaches=s.roads.filter(r=>component.has(r.a)!==component.has(r.b));
+     const inbound=approaches.some(r=>component.has(r.b)&&type(r.type).forward||component.has(r.a)&&type(r.type).backward);
+     const outbound=approaches.some(r=>component.has(r.a)&&type(r.type).forward||component.has(r.b)&&type(r.type).backward);
+     if(approaches.length<2||!inbound||!outbound)continue;
      for(const r of cycle)ids.add(r.id);
    }
  }else if(require==='grade'){
@@ -139,6 +189,7 @@ export function scenarioFeatureRoads(s,g,type){
      const z=a[i-1].z+(a[i].z-a[i-1].z)*h.t,w=b[j-1].z+(b[j].z-b[j-1].z)*h.u;
      if(Math.abs(z-w)>=.8)return true;
    }return false;};
+   if(interchangeKind(s))return interchangeRoads(s,g,route,paths,crosses);
    const rail=s.scenario.name==='Железнодорожный переезд'||s.scenario.en==='Rail crossing';
    for(const a of paths){
      if(!a.p.some(p=>Math.abs(p.z)>.1))continue;

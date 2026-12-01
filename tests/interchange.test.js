@@ -28,4 +28,5 @@ for(const [challenge,style,count] of [[7,'trumpet',3],[8,'wide',4],[9,'wide',4]]
  const p=planInterchange(s,E,n.id,style);assert.ok(p.ok,p.error);
  assert.ok(s.cash>=p.cost);assert.ok(buildInterchange(s,E,n.id,style).ok);
  assert.ok(s.cash>=0);
+ const g=E.graph(s);if(challenge===7||challenge===8)assert.ok(g.scenarioRoads.size>0,'functional interchange must qualify');
 });
