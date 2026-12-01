@@ -1,5 +1,5 @@
 import {lanePoint,vehiclePoint,bodiesOverlap,occupancyIndex} from './junctions.js';
-import {completePrivateTrip,fleetAgent,parkedPrivateCars} from './fleet.js';
+import {completePrivateTrip,fleetAgent,parkedPrivateCars,beginRecovery,recordJourney} from './fleet.js';
 // Multimodal passenger and freight transport. Save-compatible extension of v1.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const near=(a,b,r)=>distance(a,b)<=r;
@@ -162,7 +162,7 @@ export function transitPlan(s,g,origin,dest,kind,route,roadPath){
 }
 export function queueTransit(s,trip,plan){
   ensureTransit(s).waiting.push({
-    ...trip,legs:plan.legs,index:0,queued:s.time
+    ...trip,legs:plan.legs,index:0,queued:s.time,waitTime:0
   })
 }
 function expense(s,l,value){
@@ -176,7 +176,7 @@ function board(s,l,f,stop){
   let remain=[];
   for(let q of t.waiting){
     let leg=q.legs[q.index];
-    if(f.onboard.length<cap&&leg?.line===l.id&&leg.from===stop)f.onboard.push(q);
+    if(f.onboard.length<cap&&leg?.line===l.id&&leg.from===stop){q.waitTime=(q.waitTime||0)+Math.max(0,s.time-q.queued);f.onboard.push(q);}
     else remain.push(q)
   }t.waiting=remain
 }
@@ -208,7 +208,7 @@ function arrive(s,l,f,stop,C){
       if(q.kind==='truck'&&q.purpose!=='return'){
         s.stats.goods++;
         t.delivered++
-      }s.stats.wait+=Math.max(0,s.time-q.created);
+      }recordJourney(s,q.created,q.waitTime||0);
       s.stats.smooth++
     }
   }f.onboard=remain;
@@ -222,19 +222,50 @@ export function finishBus(s,v,C){
   f.ready=s.time+4;
   arrive(s,l,f,l.stops[f.stopIndex],C)
 }
-function recover(s,q){
-  const a=fleetAgent(s,q.fleetId);
-  if(!a){ensureTransit(s).abandoned++;return;}
-  a.state='parked';a.ready=s.time+10;
+function passengerPoint(s,q,f=null,g=null){
+  const l=s.lines.find(l=>l.id===(f?.line??q.legs?.[q.index]?.line));
+  if(f?.running&&l?.kind==='bus'&&g){const v=s.vehicles.find(v=>v.busId===f.id);if(v)return vehiclePoint(g,v,s.time);}
+  if(f?.running&&l?.kind!=='bus'){const seg=f.path?.[f.trackIndex],a=station(s,seg?.a),b=station(s,seg?.b);if(a&&b){const k=Math.max(0,Math.min(1,f.progress/seg.len));return {x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k};}}
+  return l&&stopPosition(s,l,f?l.stops[f.stopIndex]:q.legs?.[q.index]?.from)||s.buildings.find(b=>b.id===q.origin);
 }
-export function removeLine(s,id){
-  let t=ensureTransit(s);
-  for(let f of t.fleet.filter(f=>f.line===id))for(let q of f.onboard||[])recover(s,q);
-  for(let q of t.waiting.filter(q=>q.legs.slice(q.index).some(e=>e.line===id)))recover(s,q);
-  t.waiting=t.waiting.filter(q=>!q.legs.slice(q.index).some(e=>e.line===id));
+function recover(s,q,from){
+  const a=fleetAgent(s,q.fleetId);
+  ensureTransit(s).abandoned++;
+  if(a&&!beginRecovery(s,a,from)){a.state='parked';a.ready=s.time+10;}
+}
+export function removeLine(s,id,g=null){
+  const t=ensureTransit(s),affected=q=>q.legs.slice(q.index).some(e=>e.line===id);
+  for(const f of t.fleet){const remove=q=>f.line===id||affected(q);for(const q of f.onboard.filter(remove))recover(s,q,passengerPoint(s,q,f,g));f.onboard=f.onboard.filter(q=>!remove(q));}
+  for(const q of t.waiting.filter(affected))recover(s,q,passengerPoint(s,q));
+  t.waiting=t.waiting.filter(q=>!affected(q));
   t.fleet=t.fleet.filter(f=>f.line!==id);
   s.vehicles=s.vehicles.filter(v=>v.line!==id);
-  s.lines=s.lines.filter(l=>l.id!==id)
+  s.lines=s.lines.filter(l=>l.id!==id);
+}
+// Demolition retires vehicles physically on the deleted parcel and the deleted
+// owner's fleet; surviving road journeys are rerouted by E.recalc.
+export function erasePrivateBuilding(s,id,g){
+  const b=s.buildings.find(b=>b.id===id);if(!b)return false;
+  const t=ensureTransit(s),retired=new Set(),active=new Map(s.vehicles.filter(v=>v.fleetId).map(v=>[v.fleetId,v]));
+  for(const owner of s.buildings)for(const a of owner.fleet||[]){
+    const v=active.get(a.id);
+    if(owner.id===id||a.carAt===id&&(!v||v.parking?.building===id)||v?.parking?.building===id)retired.add(a.id);
+  }
+  const affected=q=>retired.has(q.fleetId)||q.origin===id||q.destination===id;
+  for(const f of t.fleet){for(const q of f.onboard.filter(affected))if(!retired.has(q.fleetId))recover(s,q,passengerPoint(s,q,f,g));f.onboard=f.onboard.filter(q=>!affected(q));}
+  for(const q of t.waiting.filter(affected))if(!retired.has(q.fleetId))recover(s,q,passengerPoint(s,q));
+  t.waiting=t.waiting.filter(q=>!affected(q));
+  for(const owner of s.buildings){
+    for(const q of owner.queue.filter(affected)){const a=fleetAgent(s,q.fleetId);if(a&&!retired.has(a.id)&&a.state==='queued'){a.state='parked';a.ready=s.time+2;}}
+    owner.queue=owner.queue.filter(q=>!affected(q));
+    owner.fleet=(owner.fleet||[]).filter(a=>!retired.has(a.id));
+    for(const a of owner.fleet){if(a.reservedParking?.building===id)delete a.reservedParking;if(a.location===id&&a.state==='parked')beginRecovery(s,a,b);}
+    if(owner.unreachable===id)owner.unreachable=0;
+    if(owner.originCounts)delete owner.originCounts[id];if(owner.destinationCounts)delete owner.destinationCounts[id];
+  }
+  s.vehicles=s.vehicles.filter(v=>!retired.has(v.fleetId));
+  s.stats.lost=(s.stats.lost||0)+retired.size;
+  s.buildings=s.buildings.filter(x=>x.id!==id);return true;
 }
 // Entry reservation covers progress zero, both when spawning and crossing track boundaries.
 export function railEntryFree(t,seg,id){
@@ -316,7 +347,7 @@ export function stepTransit(s,g,dt,C,route,loads){
     }
   }
  let expired=t.waiting.filter(q=>s.time-q.queued>180);
-  for(let q of expired)recover(s,q);
+  for(let q of expired)recover(s,q,passengerPoint(s,q));
   t.waiting=t.waiting.filter(q=>s.time-q.queued<=180)
 }
 export function trainPositions(s){

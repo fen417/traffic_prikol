@@ -53,7 +53,7 @@ export function validateSave(raw,C){
     if(!pos(b)||!ns.has(b.node)||!ts.has(b.town)||!kinds.has(b.kind)||!array(b.queue,1000))fail('здание');
     b.fleet??=[];
     if(!array(b.fleet,100))fail('автопарк');
-    for(const a of b.fleet){if(!integer(a.id)||fleetIds.has(a.id)||ids.has(a.id)||a.owner!==b.id||!['car','truck'].includes(a.kind)||!['parked','queued','driving','transit','stranded'].includes(a.state)||!finite(a.ready))fail('машина автопарка');fleetIds.add(a.id);}
+    for(const a of b.fleet){if(!integer(a.id)||fleetIds.has(a.id)||ids.has(a.id)||a.owner!==b.id||!['car','truck'].includes(a.kind)||!['parked','queued','driving','transit','stranded'].includes(a.state)||!finite(a.ready))fail('машина автопарка');fleetIds.add(a.id);if(a.recovery&&(!object(a.recovery)||!object(a.recovery.from)||!object(a.recovery.to)||!pos(a.recovery.from)||!pos(a.recovery.to)||!integer(a.recovery.building)||!finite(a.recovery.start)||!finite(a.recovery.end)||a.recovery.end<=a.recovery.start))fail('возврат пассажира');}
     b.generated=array(b.generated,3000)?b.generated:[];
     b.originCounts=object(b.originCounts)?b.originCounts:{
     };
@@ -124,7 +124,7 @@ export function validateSave(raw,C){
     unique(d);
     if(!pos(d)||!finite(d.w)||!finite(d.h)||d.w<=0||d.h<=0||!roadRestrictions.has(d.restriction))fail('район')
   }
- for(let k of ['trips','crossTownTrips','goods','income','expense','lost','wait','distance','smooth','slow','detours','spawned','transit','gridlocks','peak','loanPaid'])if(!finite(s.stats[k]))s.stats[k]=0;
+ for(let k of ['trips','crossTownTrips','goods','income','expense','lost','wait','distance','smooth','slow','detours','spawned','transit','gridlocks','peak','loanPaid','timedTrips','tripTime','measuredWait'])if(!finite(s.stats[k]))s.stats[k]=0;
  for(let k of ['spawnClock','growClock','townClock','historyClock','loan','loanDue'])if(!finite(s[k]))s[k]=0;
  s.seed=(s.seed>>>0)||417;
   s.rng=s.rng>>>0;

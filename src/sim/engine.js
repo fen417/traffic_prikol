@@ -2,7 +2,7 @@ import {approachState,reconcileApproaches,remapApproach} from './approach-rules.
 import {planParking,parkingPoint,parkingSpeed} from './parking-maneuvers.js';
 import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
-import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots} from './fleet.js';
+import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots,beginRecovery,stepRecoveries,recoveryPositions,recordJourney} from './fleet.js';
 import {
   clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius,curvePolyline,segmentHitsTerrain
 } from './geometry.js';
@@ -688,7 +688,7 @@ export function engineFactory(C){
       const plan=transitPlan(s,g,b,goal,a.kind,route,p);
       const mustTransit=a.carAt!==b.id;
       if(plan&&(mustTransit||random(s)<.65)){queueTransit(s,q,plan);a.state='transit';}
-      else if(mustTransit){a.ready=s.time+10;continue;}
+      else if(mustTransit){if(!beginRecovery(s,a,b))a.ready=s.time+10;continue;}
       else{b.queue.push(q);a.state='queued';}
       b.lastSpawn=s.time;
       b.generated??=[];
@@ -718,7 +718,7 @@ export function engineFactory(C){
           for(const edge of g.out.get(b.node)||[]){if(!laneAllowed(g,edge,q.kind))continue;const back=route(g,edge.b,q.goal,q.kind,edge,loads);if(back?.length)paths.push([edge.key,...back]);}
           paths.sort((a,b)=>a.reduce((x,k)=>x+g.edges.get(k).len,0)-b.reduce((x,k)=>x+g.edges.get(k).len,0));
           p=paths[0];if(!p){q.retry=s.time+4;return false;}q.path=p;
-        }else{s.stats.trips++;completePrivateTrip(s,q);return true;}
+        }else{s.stats.trips++;recordJourney(s,q.created,s.time-q.created);completePrivateTrip(s,q);return true;}
       }
     }let e=g.edges.get(p[0]);
     if(!e){
@@ -730,7 +730,7 @@ export function engineFactory(C){
     const park=s.parkingManeuvers?planParking(s,g,b,agent,lane,'exit',physical,occupiedSlots(s,b.id,agent.id)):null;
     if(s.parkingManeuvers&&!park){q.retry=s.time+2;return false;}
     let v={
-      id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:e.entry,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
+      id:agent.id,fleetId:agent.id,owner:agent.owner,purpose:q.purpose,edge:e.key,path:p,index:0,pos:e.entry,speed:0,kind:q.kind,goal:q.goal,origin:b.id,destination:q.destination,created:s.time,tripCreated:q.created,queueWait:Math.max(0,s.time-q.created),wait:0,travel:0,direct:dist(g.ns.get(b.node),g.ns.get(q.goal)),line:q.line||null
     };
     agent.state='driving';
     if(park)v.parking=park;
@@ -754,7 +754,7 @@ export function engineFactory(C){
     let origin=s.buildings.find(b=>b.id===v.origin),destination=s.buildings.find(b=>b.id===v.destination);
     if(origin&&destination&&origin.town!==destination.town)s.stats.crossTownTrips=(s.stats.crossTownTrips||0)+1;
     if(v.kind==="truck"&&v.purpose!=="return")s.stats.goods++;
-    s.stats.wait+=v.wait;
+    recordJourney(s,v.tripCreated??v.created,(v.queueWait||0)+v.wait);
     s.stats.distance+=v.travel;
     if(v.direct>0&&v.travel>v.direct*2)s.stats.detours++;
     else if(v.wait>15)s.stats.slow++;
@@ -787,7 +787,7 @@ export function engineFactory(C){
  function metrics(s,g){
     let base=s.history.filter(p=>p.time<=s.time-60).at(-1),rateTime=Math.min(60,Math.max(1,s.time-(base?.time||0))),q=s.buildings.reduce((a,b)=>a+b.queue.length,0),active=s.vehicles.length,avg=active?s.vehicles.reduce((a,v)=>a+v.speed,0)/active*3.6:0;
     return {
-      ...fleetSummary(s),cash:Math.round(s.cash),income:Math.round(s.stats.income),expense:Math.round(s.stats.expense),profit:Math.round(s.stats.income-s.stats.expense),incomeRate:Math.round((s.stats.income-(base?.income||0))*60/rateTime),expenseRate:Math.round((s.stats.expense-(base?.expense||0))*60/rateTime),trips:s.stats.trips,crossTownTrips:s.stats.crossTownTrips||0,goods:s.stats.goods,passengers:s.stats.transit,vehicles:active,cars:s.vehicles.filter(v=>v.kind==="car").length,trucks:s.vehicles.filter(v=>v.kind==="truck").length,buses:s.vehicles.filter(v=>v.kind==="bus").length,queue:q,avgSpeed:+avg.toFixed(1),avgWait:+(s.stats.wait/Math.max(1,s.stats.trips)).toFixed(1),distance:Math.round(s.stats.distance/1000),smooth:s.stats.smooth,slow:s.stats.slow,detours:s.stats.detours,lost:s.stats.lost,roads:s.roads.length,roadKm:+(Array.from(g.edges.values()).filter(e=>e.l===0&&e.d===1).reduce((a,e)=>a+e.len,0)/1000).toFixed(2),nodes:s.nodes.length,buildings:s.buildings.length,towns:s.towns.length,connected:s.towns.filter(t=>t.connected).length,overload:s.buildings.filter(b=>b.overload>0).length,loan:Math.round(s.loan),stage:s.stage,throughput:+(s.stats.trips/Math.max(1,s.time)*60).toFixed(1),peak:s.stats.peak,lines:s.lines.length,gridlocks:s.stats.gridlocks,activeGridlocks:(s.gridlockKeys||[]).length,railVehicles:trainPositions(s).length,transfers:ensureTransit(s).transfers,transitWaiting:ensureTransit(s).waiting.length,railKm:+(ensureTransit(s).tracks.reduce((a,t)=>a+t.len,0)/1000).toFixed(2),freightRail:ensureTransit(s).delivered
+      ...fleetSummary(s),cash:Math.round(s.cash),income:Math.round(s.stats.income),expense:Math.round(s.stats.expense),profit:Math.round(s.stats.income-s.stats.expense),incomeRate:Math.round((s.stats.income-(base?.income||0))*60/rateTime),expenseRate:Math.round((s.stats.expense-(base?.expense||0))*60/rateTime),trips:s.stats.trips,crossTownTrips:s.stats.crossTownTrips||0,goods:s.stats.goods,passengers:s.stats.transit,vehicles:active,cars:s.vehicles.filter(v=>v.kind==="car").length,trucks:s.vehicles.filter(v=>v.kind==="truck").length,buses:s.vehicles.filter(v=>v.kind==="bus").length,queue:q,avgSpeed:+avg.toFixed(1),avgWait:+((s.stats.measuredWait||0)/Math.max(1,s.stats.timedTrips||0)).toFixed(1),avgTripTime:+((s.stats.tripTime||0)/Math.max(1,s.stats.timedTrips||0)).toFixed(1),distance:Math.round(s.stats.distance/1000),smooth:s.stats.smooth,slow:s.stats.slow,detours:s.stats.detours,lost:s.stats.lost,roads:s.roads.length,roadKm:+(Array.from(g.edges.values()).filter(e=>e.l===0&&e.d===1).reduce((a,e)=>a+e.len,0)/1000).toFixed(2),nodes:s.nodes.length,buildings:s.buildings.length,towns:s.towns.length,connected:s.towns.filter(t=>t.connected).length,overload:s.buildings.filter(b=>b.overload>0).length,loan:Math.round(s.loan),stage:s.stage,throughput:+(s.stats.trips/Math.max(1,s.time)*60).toFixed(1),peak:s.stats.peak,lines:s.lines.length,gridlocks:s.stats.gridlocks,activeGridlocks:(s.gridlockKeys||[]).length,railVehicles:trainPositions(s).length,transfers:ensureTransit(s).transfers,transitWaiting:ensureTransit(s).waiting.length,railKm:+(ensureTransit(s).tracks.reduce((a,t)=>a+t.len,0)/1000).toFixed(2),freightRail:ensureTransit(s).delivered
     }
   }
  function mobil(s,g,groups){
@@ -841,6 +841,7 @@ export function engineFactory(C){
  function tick(s,g,dt=C.step){
     if(s.failed&&s.mode!=="sandbox")return g;
     s.time+=dt;
+    stepRecoveries(s);
     let epoch=Math.floor(s.time/5);
     if(epoch!==g.epoch){
       g.epoch=epoch;
@@ -1100,7 +1101,7 @@ export function engineFactory(C){
     return {
       ...s,transit:{
         stations:tr.stations,tracks:tr.tracks
-      },bounds:bounds(s),trains,parkedBuses,parkedCars:parkedPrivateCars(s),crossingList,vehicles:positions,roads:s.roads.map(r=>({
+      },bounds:bounds(s),trains,parkedBuses,parkedCars:parkedPrivateCars(s),recoveries:recoveryPositions(s),crossingList,vehicles:positions,roads:s.roads.map(r=>({
         ...r,points:g.geometry.get(r.id)?.p||[],len:g.geometry.get(r.id)?.len||0,load:load[r.id]||{
           n:0,slow:0,speed:0
         }

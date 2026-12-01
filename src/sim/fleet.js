@@ -72,7 +72,7 @@ export function parkedPrivateCars(s) {
     const node=nodes.get(at.node)||at;
     out.push({id:a.id,fleetId:a.id,owner:a.owner,kind:a.kind,parked:true,
       parkingSlot:n,parkingBuilding:at.id,...bayPose(at,node,n),speed:0,wait:0,travel:0,created:s.time,
-      origin:a.location,destination:a.owner,purpose:a.purpose,ready:a.ready,state:a.state});
+      origin:a.location,destination:a.owner,purpose:a.purpose,ready:a.ready,state:a.state,recovery:a.recovery});
   }
   return out;
 }
@@ -87,4 +87,37 @@ export function fleetSummary(s) {
     else if(a.state==='stranded')stranded++;
   }
   return {fleet,parked,queued,driving,transit,stranded};
+}
+
+// Explicit passenger recovery: the car remains where it was parked. A timed
+// service journey is visible on the map and survives saving/loading.
+export function beginRecovery(s,a,from){
+  const dest=s.buildings.find(b=>b.id===a.carAt);
+  if(!dest)return false;
+  const p=from||s.buildings.find(b=>b.id===a.location)||dest;
+  if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return false;
+  a.recovery={from:{x:p.x,y:p.y},to:{x:dest.x,y:dest.y},building:dest.id,start:s.time,end:s.time+Math.max(8,Math.hypot(p.x-dest.x,p.y-dest.y)/2.6)};
+  a.state='transit';a.ready=a.recovery.end;return true;
+}
+export function stepRecoveries(s){
+  for(const b of s.buildings)for(const a of b.fleet||[]){
+    if(!a.recovery||s.time<a.recovery.end)continue;
+    a.location=a.recovery.building;delete a.recovery;a.state='parked';a.ready=s.time+2;
+  }
+}
+export function recoveryPositions(s){
+  return s.buildings.flatMap(b=>(b.fleet||[]).filter(a=>a.recovery).map(a=>{
+    const r=a.recovery,t=Math.max(0,Math.min(1,(s.time-r.start)/Math.max(.001,r.end-r.start)));
+    return {id:a.id,x:r.from.x+(r.to.x-r.from.x)*t,y:r.from.y+(r.to.y-r.from.y)*t,z:0,remaining:Math.max(0,r.end-s.time)};
+  }));
+}
+// Legacy wait totals mixed elapsed transit time with stopped road time. New
+// aggregates count only completed journeys measured under the new semantics.
+export function recordJourney(s,created,waiting){
+  const elapsed=Math.max(0,s.time-(Number.isFinite(created)?created:s.time));
+  const wait=Math.min(elapsed,Math.max(0,Number.isFinite(waiting)?waiting:0));
+  s.stats.timedTrips=(s.stats.timedTrips||0)+1;
+  s.stats.tripTime=(s.stats.tripTime||0)+elapsed;
+  s.stats.measuredWait=(s.stats.measuredWait||0)+wait;
+  s.stats.wait=(s.stats.wait||0)+wait;
 }

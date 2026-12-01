@@ -686,15 +686,15 @@ export class Renderer {
     }
  for(let b of s.buildings){
       if(!b.queue&&!b.unreachable)continue;
-      if(b.queue>22||b.unreachable){
-        c.fillStyle=b.queue>22?'#bd5147':'#bf8b49';
+      if(b.overloadStatus?.active||b.unreachable){
+        c.fillStyle=b.overloadStatus?.active?'#bd5147':'#bf8b49';
         c.beginPath();
         c.arc(b.x,b.y-15,6/z,0,Math.PI*2);
         c.fill();
         c.fillStyle='#fff';
         c.font='bold '+9/z+'px system-ui';
         c.textAlign='center';
-        c.fillText(b.queue>22?'!':'?',b.x,b.y-15+3/z)
+        c.fillText(b.overloadStatus?.active?'!':'?',b.x,b.y-15+3/z)
       }
     }
  for(let id of this.lineStops){
@@ -733,6 +733,7 @@ export class Renderer {
     }
  c.restore();
  // Labels remain horizontal at all rotations.
+ for(const p of s.recoveries||[]){const q=this.screen(p);c.fillStyle='#58d7f1';c.beginPath();c.arc(q.x,q.y,4,0,Math.PI*2);c.fill();c.font='10px system-ui';c.textAlign='center';c.fillText('Возврат',q.x,q.y-8);}
  for(let t of s.towns){
       let p=this.screen({
         x:t.x,y:t.y-160,elevation:8

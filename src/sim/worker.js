@@ -11,7 +11,7 @@ import {
   CONFIG as C
 } from '../core/config.js';
 import {
-  buildStation,buildTrack,addRailLine,removeLine,ensureTransit
+  buildStation,buildTrack,addRailLine,removeLine,ensureTransit,erasePrivateBuilding
 } from './transit.js';
 let s=E.initial(),g=E.graph(s),undo=[],redo=[],last=performance.now(),acc=0,lastGraph=null,revision=0,lastHistory=null;
 const copy=x=>structuredClone(x),send=(type,data)=>postMessage({
@@ -308,7 +308,7 @@ case 'lineUpdate':r=transact(()=>{
       });break;
 case 'lineDelete':r=transact(()=>{
         if(!s.lines.some(l=>l.id===m.id))return {ok:false,error:'Линия не найдена'};
-        removeLine(s,m.id);return {ok:true};
+        removeLine(s,m.id,g);return {ok:true};
       });break;
 case 'interchangePreview':send('interchangePreview',{
         result:planInterchange(s,E,m.id,m.style)
@@ -361,7 +361,7 @@ case 'eraseBuilding':r=transact(()=>{
         if(s.transit?.stations.some(p=>p.building===b.id))return {
           ok:false,error:'К зданию подключена станция'
         };
-        s.buildings=s.buildings.filter(x=>x.id!==b.id);
+        erasePrivateBuilding(s,b.id,g);
         return {
           ok:true
         }
