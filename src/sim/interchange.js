@@ -1,160 +1,118 @@
-// Grade-separated interchange templates; construction is atomic in worker.
-const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const mix=(a,b,t)=>({
-  x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t
-});
-const ang=(p,o)=>Math.atan2(p.y-o.y,p.x-o.x);
-const diff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+// Original parametric cloverleaf and trumpet templates. All preview geometry
+// is emitted from the same links consumed by construction.
+import {minimumCurveRadius,curvePolyline,segmentHitsTerrain,dist,length} from './geometry.js';
+import {roadHitsBuilding} from './plots.js';
+const fail=error=>({ok:false,error});
+const angle=(a,b)=>Math.atan2(a.y-b.y,a.x-b.x);
+const delta=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+const cross=(a,b)=>a.x*b.y-a.y*b.x;
+const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y});
+function sample(a,b,c){
+  const ps=c?Array.from({length:17},(_,i)=>{const t=i/16,u=1-t;return {x:u*u*a.x+2*u*t*c.x+t*t*b.x,y:u*u*a.y+2*u*t*c.y+t*t*b.y};}):[a,b];
+  const len=length(ps);let d=0;
+  return ps.map((p,i)=>{if(i)d+=dist(ps[i-1],p);return {...p,z:a.z+(b.z-a.z)*d/Math.max(.001,len)};});
+}
+export function geometricConflict(A,B){
+  const pa=A.path,pb=B.path;
+  for(let i=1;i<pa.length;i++)for(let j=1;j<pb.length;j++){
+    const a=pa[i-1],b=pa[i],c=pb[j-1],d=pb[j],u=sub(b,a),v=sub(d,c),w=sub(c,a),k=cross(u,v);
+    const check=(t,s)=>{
+      const za=a.z+(b.z-a.z)*t,zb=c.z+(d.z-c.z)*s;
+      if(Math.abs(za-zb)>=.8)return false;
+      const ea=i===1&&t<1e-6?A.a:i===pa.length-1&&t>1-1e-6?A.b:null;
+      const eb=j===1&&s<1e-6?B.a:j===pb.length-1&&s>1-1e-6?B.b:null;
+      return ea===null||eb===null||ea!==eb;
+    };
+    if(Math.abs(k)>1e-8){
+      const t=cross(w,v)/k,s=cross(w,u)/k;
+      if(t>=-1e-8&&t<=1+1e-8&&s>=-1e-8&&s<=1+1e-8&&check(t,s))return true;
+    }else if(Math.abs(cross(w,u))<1e-6){
+      const axis=Math.abs(u.x)>Math.abs(u.y)?'x':'y';if(Math.abs(u[axis])<1e-8||Math.abs(v[axis])<1e-8)continue;
+      const t0=(c[axis]-a[axis])/u[axis],t1=(d[axis]-a[axis])/u[axis],lo=Math.max(0,Math.min(t0,t1)),hi=Math.min(1,Math.max(t0,t1));
+      if(lo<=hi){for(const t of [lo,(lo+hi)/2,hi]){const s=(a[axis]+t*u[axis]-c[axis])/v[axis];if(check(t,s))return true;}}
+    }
+  }return false;
+}
 export function planInterchange(s,E,nodeId,style='compact'){
-  let n=s.nodes.find(n=>n.id===nodeId);
-  if(!n)return {
-    ok:false,error:'Перекрёсток не найден'
-  };
-  let rs=s.roads.filter(r=>r.a===n.id||r.b===n.id);
-  if(rs.length<3||rs.length>4)return {
-    ok:false,error:'Нужно три или четыре подхода'
-  };
-  if(rs.some(r=>r.z!==0||r.control))return {
-    ok:false,error:'Нужны прямые наземные подходы'
-  };
-  if(s.buildings.some(b=>b.node===n.id))return {
-    ok:false,error:'К узлу подключено здание'
-  };
-  let radius=style==='wide'?175:style==='trumpet'?135:105;
-  const minGrade=Math.min(...rs.map(r=>E.type(r.type).grade));
-  radius=Math.max(radius,Math.ceil(6/minGrade/.76));
-  let arms=rs.map(r=>{
-    let other=s.nodes.find(p=>p.id===(r.a===n.id?r.b:r.a)),t=E.type(r.type),l=dist(n,other);
-    return {
-      road:r.id,other,angle:ang(other,n),x:n.x+(other.x-n.x)*radius/l,y:n.y+(other.y-n.y)*radius/l,in:r.b===n.id?t.forward>0:t.backward>0,out:r.a===n.id?t.forward>0:t.backward>0,type:r.type,len:l
-    }
+  const n=s.nodes.find(n=>n.id===nodeId);if(!n)return fail('Перекрёсток не найден');
+  const rs=s.roads.filter(r=>r.a===n.id||r.b===n.id);
+  if(rs.length!==3&&rs.length!==4)return fail('Нужно три или четыре подхода');
+  if(style==='wide'&&rs.length!==4)return fail('Клевер требует четыре подхода');
+  if(style==='trumpet'&&rs.length!==3)return fail('Труба требует три подхода');
+  if(!['compact','wide','trumpet'].includes(style))return fail('Неизвестный шаблон');
+  if(n.z!==0||rs.some(r=>r.z!==0||r.control||r.kind&&r.kind!=='ground'))return fail('Нужны прямые наземные подходы');
+  if(s.buildings.some(b=>b.node===n.id)||s.lines.some(l=>l.kind==='bus'&&l.stops.includes(n.id))||s.transit?.stations.some(p=>p.node===n.id))return fail('Узел используется зданием или транспортной линией');
+  const arms=rs.map(r=>{
+    const other=s.nodes.find(p=>p.id===(r.a===n.id?r.b:r.a)),t=E.type(r.type),len=dist(other,n);
+    return {road:r.id,other,angle:angle(other,n),len,type:r.type,in:r.b===n.id?t.forward>0:t.backward>0,out:r.a===n.id?t.forward>0:t.backward>0};
   });
-  if(arms.some(a=>a.len<radius+35))return {
-    ok:false,error:'Недостаточная длина подходов'
+  if(arms.some(a=>a.other.z!==0||!a.in||!a.out))return fail('Шаблону нужны двусторонние подходы на земле');
+  let pair=[0,1],score=0;
+  for(let i=0;i<arms.length;i++)for(let j=i+1;j<arms.length;j++){const v=Math.abs(delta(arms[i].angle,arms[j].angle));if(v>score){score=v;pair=[i,j];}}
+  if(Math.PI-score>.13)return fail('Основная магистраль должна быть почти прямой');
+  // Use actual approach directions, but require a near-orthogonal crossing.
+  let lower=arms.map((_,i)=>i).filter(i=>!pair.includes(i));
+  if(lower.some(i=>Math.abs(Math.abs(delta(arms[i].angle,arms[pair[0]].angle))-Math.PI/2)>.13)||lower.length===2&&Math.PI-Math.abs(delta(arms[lower[0]].angle,arms[lower[1]].angle))>.13)return fail('Подходы должны быть почти перпендикулярны');
+  const near=40,outer=style==='wide'?280:260;
+  if(arms.some(a=>a.len<outer+35))return fail('Недостаточная длина подходов: нужно не менее '+(outer+35)+' м');
+  const unit=arms.map(a=>({x:Math.cos(a.angle),y:Math.sin(a.angle)}));
+  const trumpet=arms.length===3;
+  if(trumpet){const u=unit[lower[0]];unit.push({x:-u.x,y:-u.y});lower.push(3);}
+  const p=(i,d,j=null,e=0)=>({x:n.x+unit[i].x*d+(j===null?0:unit[j].x*e),y:n.y+unit[i].y*d+(j===null?0:unit[j].y*e)});
+  const points=[],links=[],addPoint=(p,z)=>{points.push({...p,z});return points.length-1;};
+  const outerIds=arms.map((a,i)=>addPoint(p(i,outer),0));
+  const innerIds=unit.map((u,i)=>addPoint(p(i,near),pair.includes(i)?1:0));
+  const add=(a,b,type,control=null,role='main')=>links.push({a,b,type,control,z:Math.max(points[a].z,points[b].z),role});
+  // Preserve the road class on approaches; the central corridor uses the narrower of the pair.
+  for(let i=0;i<arms.length;i++)add(outerIds[i],innerIds[i],arms[i].type);
+  const mainType=(a,b)=>E.type(arms[a].type).width<=E.type(arms[b].type).width?arms[a].type:arms[b].type;
+  add(innerIds[pair[0]],innerIds[pair[1]],mainType(...pair));
+  add(innerIds[lower[0]],innerIds[lower[1]],trumpet?arms[lower[0]].type:mainType(...lower));
+  const loop=(u,v)=>{
+    // Three quadratic quarters with tangent continuity, clockwise traffic.
+    const a=innerIds[u],b=innerIds[v],z=points[a].z;
+    const q1=addPoint(p(u,2*near,v,near),z),q2=addPoint(p(u,near,v,2*near),points[b].z);
+    add(a,q1,4,p(u,2*near),'loop');add(q1,q2,4,p(u,2*near,v,2*near),'loop');add(q2,b,4,p(v,2*near),'loop');
   };
-  arms.sort((a,b)=>a.angle-b.angle);
-  if(s.buildings.some(b=>dist(n,b)<radius*.94))return {
-    ok:false,error:'Шаблон пересекает здания'
-  };
-  if(s.terrain.some(t=>arms.some(a=>E.inside(a,t))||E.inside(n,t)))return {
-    ok:false,error:'Конфликт с рельефом'
-  };
-  if(arms.some(a=>a.x<0||a.y<0||a.x>s.world.width||a.y>s.world.height))return {
-    ok:false,error:'За границей карты'
-  };
-  let pairs=[];
-  for(let i=0;
-  i<arms.length;
-  i++)for(let j=i+1;
-  j<arms.length;
-  j++)pairs.push({
-    i,j,score:Math.abs(diff(arms[i].angle,arms[j].angle))
+  const order=unit.map((u,i)=>i).sort((a,b)=>Math.atan2(unit[a].y,unit[a].x)-Math.atan2(unit[b].y,unit[b].x));
+  const missing=trumpet?3:-1;
+  for(let k=0;k<order.length;k++){
+    const u=order[k],v=order[(k+1)%order.length];
+    if(u!==missing&&v!==missing)add(outerIds[v],outerIds[u],4,{x:n.x,y:n.y},'right');
+    if(!trumpet)loop(u,v);
+    else if(v===missing)loop(u,v);
+    else if(v===lower[0])add(innerIds[v],innerIds[u],4,{x:n.x,y:n.y},'direct');
+  }
+  // With the stem immediately before the missing arm's opposite main leg,
+  // the direct left turn is from the stem to its clockwise predecessor.
+  if(trumpet&&!links.some(l=>l.role==='direct'))return fail('Не удалось подобрать направление съезда');
+  let cost=0;const ghost=[],geometry=[];
+  const bounds=E.bounds(s),ns=new Map(s.nodes.map(n=>[n.id,n]));
+  for(const l of links){
+    const a=points[l.a],b=points[l.b],t=E.type(l.type),path=sample(a,b,l.control),len=length(path),fine=curvePolyline(a,b,l.control);
+    if(minimumCurveRadius(a,b,l.control)+1e-6<t.radius)return fail('Недостаточный радиус съезда');
+    if(len<10||Math.abs(a.z-b.z)*6/len>t.grade+1e-8)return fail('Недопустимый уклон съезда');
+    if(fine.some(p=>p.x<0||p.y<0||p.x>bounds.width||p.y>bounds.height))return fail('Съезд за границей карты');
+    if(s.terrain.some(t=>fine.slice(1).some((p,i)=>segmentHitsTerrain(fine[i],p,t))))return fail('Конфликт с рельефом');
+    if(s.buildings.some(b=>roadHitsBuilding(fine,t.width,b,ns.get(b.node),0)))return fail('Съезд пересекает здание');
+    cost+=len*t.price*(l.z?2.7:1);ghost.push({points:path,z:l.z});geometry.push({...l,path});
+  }
+  // Compare new links with each other, retained approaches and all existing roads.
+  const existing=s.roads.map(r=>{
+    const i=arms.findIndex(a=>a.road===r.id),a=i>=0&&r.a===nodeId?points[outerIds[i]]:ns.get(r.a),b=i>=0&&r.b===nodeId?points[outerIds[i]]:ns.get(r.b);
+    return {a:i>=0&&r.a===nodeId?outerIds[i]:'n'+r.a,b:i>=0&&r.b===nodeId?outerIds[i]:'n'+r.b,path:sample(a,b,r.control)};
   });
-  pairs.sort((a,b)=>b.score-a.score);
-  let p=pairs[0],upper=[p.i,p.j],lower=arms.map((_,i)=>i).filter(i=>!upper.includes(i));
-  let points=arms.map((a,i)=>({
-    x:a.x,y:a.y,z:0,arm:i
-  })),links=[];
-  let add=(a,b,type,z,control=null)=>links.push({
-    a,b,type,z,control
-  });
-  let extra=(p,z)=>{
-    points.push({
-      ...p,z
-    });
-    return points.length-1
-  };
- // Both directions share a single carriageway and the same ramp nodes.
- function main(a,b,z){
-    if(a===undefined||b===undefined)return;
-    const ab=arms[a].in&&arms[b].out,ba=arms[b].in&&arms[a].out;
-    if(!ab&&!ba)return;
-    const lanes=Math.max(1,Math.min(E.type(arms[a].type).forward,E.type(arms[b].type).forward));
-    const tt=ab&&ba?[2,5,8,11][Math.min(4,lanes)-1]:lanes>1?6:4;
-    const x=ab?a:b,y=ab?b:a;
-    if(z===0){add(x,y,tt,0);return;}
-    const ramp=Math.max(.55,6/(radius*E.type(tt).grade)+.015);
-    const pi=extra(mix(arms[x],n,ramp),1),pj=extra(mix(arms[y],n,ramp),1);
-    add(x,pi,tt,1);add(pi,pj,tt,1);add(pj,y,tt,1);
-  }
- main(upper[0],upper[1],1);
-  if(lower.length===2)main(lower[0],lower[1],0);
- for(let i=0;
-  i<arms.length;
-  i++)for(let j=0;
-  j<arms.length;
-  j++){
-    if(i===j||!arms[i].in||!arms[j].out)continue;
-    if(upper.includes(i)&&upper.includes(j)||lower.length===2&&lower.includes(i)&&lower.includes(j))continue;
-    let A=arms[i],B=arms[j],turn=diff(B.angle,A.angle+Math.PI),bis={
-      x:n.x+(Math.cos(A.angle)+Math.cos(B.angle))*radius*.67,y:n.y+(Math.sin(A.angle)+Math.sin(B.angle))*radius*.67
-    };
-    let z=turn<0?1:0;
-    if(turn<-.4&&(style==='wide'||style==='trumpet')){
-      let q1=extra({
-        x:n.x+Math.cos(A.angle+.75)*radius*.91,y:n.y+Math.sin(A.angle+.75)*radius*.91
-      },1),q2=extra({
-        x:n.x+Math.cos(B.angle-.75)*radius*.91,y:n.y+Math.sin(B.angle-.75)*radius*.91
-      },1);
-      add(i,q1,4,1,bis);
-      add(q1,q2,4,1,{
-        x:2*bis.x-n.x,y:2*bis.y-n.y
-      });
-      add(q2,j,4,1,bis)
-    }else if(z){
-      // A road tagged elevated with two ground endpoints was rendered at ground level.
-      // Split the inner connector at a real raised node, preserving the quadratic tangents.
-      const inner=mix(n,bis,.28),c1=mix(A,inner,.5),c2=mix(inner,B,.5);
-      const middle=extra(mix(c1,c2,.5),1);
-      add(i,middle,4,1,c1);add(middle,j,4,1,c2);
-    }else add(i,j,4,0,bis)
-  }
- let cost=0,ghost=[];
-  for(let l of links){
-    let a=points[l.a],b=points[l.b],path=l.control?Array.from({
-      length:17
-    },(_,i)=>{
-      let t=i/16,u=1-t;
-      return {
-        x:u*u*a.x+2*u*t*l.control.x+t*t*b.x,y:u*u*a.y+2*u*t*l.control.y+t*t*b.y
-      }
-    }):[a,b];
-    let len=E.length(path);
-    if(path.some(p=>p.x<0||p.y<0||p.x>s.world.width||p.y>s.world.height))return {ok:false,error:'Съезд за границей карты'};
-    if(len<10)return {
-      ok:false,error:'Слишком тесная геометрия'
-    };
-    cost+=len*E.type(l.type).price*(l.z?2.7:1);
-    ghost.push({
-      points:path,z:l.z
-    });
-    if(path.some(p=>s.buildings.some(b=>dist(b,p)<21)))return {
-      ok:false,error:'Съезд пересекает здание'
-    }
-  }
- cost=Math.ceil(cost);
-  if(s.mode!=='sandbox'&&s.cash<cost)return {
-    ok:false,error:'Недостаточно средств',cost,ghost
-  };
-  return {
-    ok:true,cost,arms,points,links,ghost,style
-  }
+  for(let i=0;i<geometry.length;i++)if([...geometry.slice(0,i),...existing].some(b=>geometricConflict(geometry[i],b)))return fail('Съезды пересекаются вне общего узла или не имеют достаточного просвета');
+  cost=Math.ceil(cost);if(s.mode!=='sandbox'&&s.cash<cost)return {...fail('Недостаточно средств'),cost,ghost};
+  return {ok:true,cost,arms,points,links,ghost,style,topology:trumpet?'trumpet':'cloverleaf'};
 }
 export function buildInterchange(s,E,nodeId,style){
-  let plan=planInterchange(s,E,nodeId,style);
-  if(!plan.ok)return plan;
-  let nodes=plan.points.map(p=>E.node(s,p.x,p.y,p.z));
-  for(let [i,a] of plan.arms.entries()){
-    let r=s.roads.find(r=>r.id===a.road);
-    if(r.a===nodeId)r.a=nodes[i].id;
-    else r.b=nodes[i].id
-  }for(let l of plan.links){
-    let r=E.road(s,nodes[l.a],nodes[l.b],l.type,l.control,l.z);
-    r.kind=l.z?'elevated':'ground'
-  }s.nodes=s.nodes.filter(n=>n.id!==nodeId);
-  if(s.mode!=='sandbox')s.cash-=plan.cost;
-  s.stats.expense+=plan.cost;
-  return {
-    ok:true,cost:plan.cost
-  }
+  const plan=planInterchange(s,E,nodeId,style);if(!plan.ok)return plan;
+  const nodes=plan.points.map(p=>E.node(s,p.x,p.y,p.z));
+  for(let i=0;i<plan.arms.length;i++){const r=s.roads.find(r=>r.id===plan.arms[i].road);if(r.a===nodeId)r.a=nodes[i].id;else r.b=nodes[i].id;}
+  const id=s.nextId++;
+  for(const l of plan.links){const r=E.road(s,nodes[l.a],nodes[l.b],l.type,l.control,l.z);r.kind=l.z?'elevated':'ground';r.interchangeId=id;r.interchangeTopology=plan.topology;r.interchangeRole=l.role;}
+  s.nodes=s.nodes.filter(n=>n.id!==nodeId);
+  if(s.mode!=='sandbox')s.cash-=plan.cost;s.stats.expense+=plan.cost;
+  return {ok:true,cost:plan.cost};
 }
