@@ -1,3 +1,4 @@
+import {approachState,reconcileApproaches,remapApproach} from './approach-rules.js';
 import {planParking,parkingPoint,parkingSpeed} from './parking-maneuvers.js';
 import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
@@ -323,6 +324,7 @@ export function engineFactory(C){
       ...r,id:id(s),a:n.id,b:oldB,control:cb
     };
     s.roads.push(rr);
+    remapApproach(b,r.id,rr.id);
     return n
   }
  function terrainCost(s,a,b,z,roadType,control=null){
@@ -405,6 +407,7 @@ export function engineFactory(C){
  function build(s,cmd){
     let v=preview(s,cmd);
     if(!v.ok)return v;
+    const before=approachState(s,type);
     let z=cmd.z||0,a=endpoint(s,cmd.a,cmd.az??z),b=endpoint(s,cmd.b,z);
     if(a.id===b.id)return {
       ok:false,error:"Совпадающие узлы"
@@ -491,7 +494,8 @@ export function engineFactory(C){
         }
       }let r=road(s,p.n,q.n,cmd.type,ctrl,z);
       r.kind=v.kind
-    }spend(s,v.cost);
+    }reconcileApproaches(s,type,before);
+    spend(s,v.cost);
     s.stats.built=(s.stats.built||0)+1;
     return {
       ok:true,cost:v.cost
@@ -502,6 +506,7 @@ export function engineFactory(C){
     if(!r)return {
       ok:false,error:"Участок не найден"
     };
+    const before=approachState(s,type);
     let t=type(cmd.type),cost=0;
     if(cmd.op==="convert"){
       if(!t||s.unlocks==="stage"&&t.stage>s.stage)return {
@@ -535,12 +540,15 @@ export function engineFactory(C){
     }else if(cmd.op==="delete"){
       s.roads=s.roads.filter(x=>x.id!==r.id)
     }else if(cmd.op==="reverse"){
+      remapApproach(point(s,r.a),r.id,r.id,true);
+      remapApproach(point(s,r.b),r.id,r.id,true);
       [r.a,r.b]=[r.b,r.a]
     }else if(cmd.op==="restrict"){
       r.restriction=cmd.value
     }else if(cmd.op==="busLane"){
       r.busLane=!!cmd.value
-    }return {
+    }reconcileApproaches(s,type,before);
+    return {
       ok:true,cost
     }
   }
@@ -977,10 +985,7 @@ export function engineFactory(C){
         if(addVehicle(s,g,b,b.queue[i],loads,physical))b.queue.splice(i,1);
         else i++;
       }
-      const capacity=Math.max(1,(b.fleet||[]).length);
-      // Only sustained outgoing demand can trigger an overload, not cars parked at work.
-      const waiting=b.queue.filter(q=>fleetAgent(s,q.fleetId)?.owner===b.id).length;
-      if(waiting>Math.max(2,capacity*.7))b.overload+=dt;
+      if(overloadStatus(s,b).active)b.overload+=dt;
       else b.overload=Math.max(0,b.overload-dt*2);
       if(s.mode==="campaign"&&b.overload>C.overloadTime){s.failed="Перегрузка здания";s.paused=true;}
     }
@@ -1058,6 +1063,11 @@ export function engineFactory(C){
       if(s.history.length>7200)s.history=[...s.history.slice(0,3600).filter((_,i)=>i%2===0),...s.history.slice(3600)]
     }return g
   }
+ function overloadStatus(s,b){
+    const waiting=b.queue.filter(q=>fleetAgent(s,q.fleetId)?.owner===b.id).length;
+    const threshold=Math.max(2,Math.max(1,(b.fleet||[]).length)*.7);
+    return {waiting,threshold,active:waiting>threshold,remaining:Math.max(0,C.overloadTime-b.overload)};
+  }
  function snapshot(s,g,includeHistory=true){
     let positions=s.vehicles.map(v=>{
       let e=g.edges.get(v.edge);
@@ -1099,7 +1109,7 @@ export function engineFactory(C){
           n:0,slow:0,speed:0
         }
       })),metrics:metrics(s,g),buildings:s.buildings.map(b=>({
-        ...b,fleet:undefined,fleetSize:(b.fleet||[]).length,generated:undefined,rateCar:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='car').length,rateTruck:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='truck').length,queue:b.queue.length
+        ...b,overloadStatus:overloadStatus(s,b),fleet:undefined,fleetSize:(b.fleet||[]).length,generated:undefined,rateCar:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='car').length,rateTruck:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='truck').length,queue:b.queue.length
       })),history:includeHistory?s.history:undefined
     }
   }

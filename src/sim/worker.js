@@ -120,7 +120,7 @@ case 'redo':if(s.paused&&redo.length){
         ok:false,error:'Нет действия для повтора'
       };
       break;
-case 'loan':if(s.loan||s.mode==='sandbox')r={
+case 'loan':if(s.loan||s.mode!=='campaign')r={
         ok:false,error:'Кредит недоступен'
       };
       else{
