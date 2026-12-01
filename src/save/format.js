@@ -163,6 +163,9 @@ export function validateSave(raw,C){
     }
   }
   s.trafficModel=2;
+  // Optional evidence from completed journeys, introduced without changing v3.
+  if(s.scenarioEvidence!==undefined)s.scenarioEvidence=(Array.isArray(s.scenarioEvidence)?s.scenarioEvidence:[]).filter(e=>object(e)&&integer(e.from)&&integer(e.to)&&array(e.roads,30000)&&e.roads.every(integer)).slice(-1000);
+  for(const v of s.vehicles)if(v.usedRoads!==undefined)v.usedRoads=(Array.isArray(v.usedRoads)?v.usedRoads:[]).filter(integer).slice(0,30000);
   s.unlocks=s.unlocks==='all'?'all':'stage';
   s.difficulty=['easy','normal','hard'].includes(s.difficulty)?s.difficulty:'normal';
   return s

@@ -18,3 +18,14 @@ for(const [style,count] of [['compact',3],['compact',4],['wide',4],['trumpet',3]
  for(let i=0;i<built.length;i++)assert.deepEqual(E.shape(s,built[i]).map(({x,y})=>({x,y})),p.ghost[i].points.map(({x,y})=>({x,y})));
 });
 test('template approach counts are enforced',()=>{let {s,n}=setup(4,2);assert.equal(planInterchange(s,E,n.id,'trumpet').ok,false);({s,n}=setup(3,2));assert.equal(planInterchange(s,E,n.id,'wide').ok,false);});
+
+for(const [challenge,style,count] of [[7,'trumpet',3],[8,'wide',4],[9,'wide',4]])test('new challenge has enough room and budget for '+style+' #'+challenge,()=>{
+ const s=E.initial(417,'challenge',challenge),center={x:1800,y:1200};
+ const arms=s.nodes.filter(n=>Math.abs(Math.hypot(n.x-center.x,n.y-center.y)-400)<.001);
+ assert.equal(arms.length,count);
+ for(const a of arms)assert.ok(E.build(s,{a:center,b:a,type:9,z:0}).ok);
+ const n=s.nodes.find(n=>Math.hypot(n.x-center.x,n.y-center.y)<.01);assert.ok(n);
+ const p=planInterchange(s,E,n.id,style);assert.ok(p.ok,p.error);
+ assert.ok(s.cash>=p.cost);assert.ok(buildInterchange(s,E,n.id,style).ok);
+ assert.ok(s.cash>=0);
+});
