@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+<defs><pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M60 0H0V60" fill="none" stroke="#8f9a80" stroke-opacity=".12"/></pattern><pattern id="blocks" width="90" height="100" patternUnits="userSpaceOnUse"><rect x="12" y="12" width="28" height="36" rx="3" fill="#71816d"/><rect x="52" y="14" width="22" height="24" rx="3" fill="#89947b"/><rect x="15" y="58" width="58" height="27" rx="3" fill="#637764"/><path d="M0 0H90M0 0V100" stroke="#afad8e" stroke-opacity=".36" stroke-width="6"/></pattern><linearGradient id="land" x2=".9" y2="1"><stop stop-color="#344b3a"/><stop offset="1" stop-color="#65745a"/></linearGradient></defs>
+<rect width="1600" height="1000" fill="url(#land)"/><rect width="1600" height="1000" fill="url(#grid)"/>
+<g transform="rotate(-18 1000 500)">
+<path d="M1480 -180 C1170 90 1500 340 1340 620S1110 850 1320 1200" fill="none" stroke="#324f51" stroke-width="145"/><path d="M1480 -180 C1170 90 1500 340 1340 620S1110 850 1320 1200" fill="none" stroke="#526f6b" stroke-width="121"/>
+<g opacity=".82"><rect x="520" y="75" width="320" height="260" fill="url(#blocks)"/><rect x="1050" y="90" width="260" height="230" fill="url(#blocks)"/><rect x="560" y="685" width="300" height="250" fill="url(#blocks)"/><rect x="1090" y="690" width="270" height="230" fill="url(#blocks)"/></g>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M180 500H1710M975 -200V1200" stroke="#17241e" stroke-width="48"/><path d="M180 500H1710M975 -200V1200" stroke="#b6bdab" stroke-width="34"/><path d="M180 500H1710M975 -200V1200" stroke="#3e4a42" stroke-width="28"/>
+<g stroke="#16271f" stroke-width="20"><path d="M975 320C975 370 870 375 870 435S915 500 975 500M975 680C975 630 1080 625 1080 565S1035 500 975 500M795 500Q975 500 975 680M1155 500Q975 500 975 320"/></g>
+<g stroke="#758579" stroke-width="13"><path d="M975 320C975 370 870 375 870 435S915 500 975 500M975 680C975 630 1080 625 1080 565S1035 500 975 500M795 500Q975 500 975 680M1155 500Q975 500 975 320"/></g>
+<path d="M975 300V700" stroke="#1e2a23" stroke-width="50"/><path d="M975 300V700" stroke="#c2c6b2" stroke-width="34"/><path d="M975 300V700" stroke="#526056" stroke-width="28"/>
+<path d="M180 500H1710M975 -200V1200" stroke="#e1d9a8" stroke-width="1.7" stroke-dasharray="12 10" opacity=".8"/>
+<g stroke="#b2b99d" stroke-width="9"><path d="M520 205H445V500M840 205H975M1050 205H975M690 810H445V500M860 810H975M1090 810H975"/></g></g>
+<g fill="#f0d184"><rect x="750" y="492" width="19" height="5" rx="2"/><rect x="780" y="504" width="14" height="5" rx="2"/><rect x="1240" y="492" width="21" height="5" rx="2"/><rect x="967" y="255" width="5" height="18" rx="2"/><rect x="980" y="720" width="5" height="18" rx="2"/></g>
+</g><g fill="#b8c3a0" opacity=".22"><circle cx="410" cy="165" r="5"/><circle cx="420" cy="192" r="8"/><circle cx="450" cy="180" r="9"/><circle cx="1480" cy="740" r="7"/><circle cx="1450" cy="780" r="12"/></g></svg>

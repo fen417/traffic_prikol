@@ -8,6 +8,15 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.on('console',e=>{if(e.type()==='error'&&!e.location().url.includes('favicon'))errors.push(e.text())});
  await page.goto('http://127.0.0.1:8000/?test=1');
+ await page.locator('#menu').waitFor({state:'visible'});
+ assert.equal(await page.locator('#resume').isDisabled(),true);
+ assert.equal(await page.locator('#continueSave').isDisabled(),true);
+ await page.screenshot({path:'artifacts/main-menu.png'});
+ await page.locator('#newGameMenu').click();await page.locator('#newGameSetup').waitFor({state:'visible'});
+ await page.locator('[data-setup-mode=challenge]').click();assert.equal(await page.locator('#scenarioChoice option').count(),12);assert.equal(await page.locator('#mapSize').isDisabled(),true);
+ await page.locator('[data-setup-mode=campaign]').click();assert.equal(await page.locator('#mapSize').isDisabled(),false);
+ await page.screenshot({path:'artifacts/new-game.png'});await page.locator('#startGame').click();
+ await page.locator('#menu').waitFor({state:'hidden'});
  await page.waitForFunction(()=>window.__gameTest?.state()?.towns?.length===3);
  await page.waitForFunction(()=>window.__gameTest.renderer().modelsReady===true,undefined,{timeout:40000});
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().backend),'three');
@@ -30,13 +39,15 @@ try{
  await page.waitForFunction(n=>window.__gameTest.state().roads.length>n,before);
  await page.locator('#quickStats').click();await page.locator('#chart').waitFor({state:'visible'});await shot('statistics');await page.locator('[data-close=modal]').click();
  await page.locator('#tilt').click();await page.locator('#rotate').click();
- await page.locator('#menuBtn').click();await page.locator('#physicalParking').check();await page.locator('[data-new=sandbox]').click();
+ await page.locator('#menuBtn').click();await page.locator('#saveMenu').click();await page.locator('[data-save="1"]').click();await page.locator('[data-load="1"]:enabled').waitFor();await page.locator('[data-close=modal]').click();
+ await page.locator('#newGameMenu').click();await page.locator('[data-setup-mode=sandbox]').click();await page.locator('#physicalParking').check();await page.locator('#startGame').click();
  await page.waitForFunction(()=>window.__gameTest.state().mode==='sandbox'&&window.__gameTest.state().parkingManeuvers===true);
  await page.evaluate(()=>{let g=window.__gameTest,s=g.state();g.send('build',{a:s.towns[0],b:s.towns[1],type:2,z:0});g.send('speed',{value:4})});
  await page.waitForFunction(()=>window.__gameTest.state().vehicles.some(v=>v.parking?.phase==='exit'),undefined,{timeout:30000});
  await page.waitForTimeout(500);await shot('traffic');
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().webgl),true,'3D remained active after interactions');
  assert.equal(await page.evaluate(()=>window.__gameTest.renderer().backend),'three');
+ await page.reload();await page.locator('#continueSave:enabled').waitFor();await page.locator('#continueSave').click();await page.locator('#menu').waitFor({state:'hidden'});await page.waitForFunction(()=>window.__gameTest.state()?.mode==='campaign');
  assert.deepEqual(errors,[],'browser errors');
  console.log('3D, simulation, road construction, catalog tabs, statistics, camera and sandbox passed');
 }finally{await browser.close()}
