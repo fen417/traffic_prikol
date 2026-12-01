@@ -172,7 +172,7 @@ export function engineFactory(C){
         l<lanes;
         l++){
           let e={
-            key:key(r.id,d,l),road:r.id,d,l,lanes,a,b,len,speed:t.speed/3.6,p:d===1?p:p.slice().reverse(),z:r.z,divided:t.divided
+            key:key(r.id,d,l),road:r.id,d,l,lanes,a,b,len,speed:t.speed/3.6,p:d===1?p:p.slice().reverse(),z:r.z,za:ns.get(a).z,zb:ns.get(b).z,divided:t.divided
           };
           edges.set(e.key,e);
           if(!out.has(a))out.set(a,[]);
@@ -942,13 +942,12 @@ export function engineFactory(C){
         v.speed=clamp(v.speed+clamp(acc,-7,2)*dt,0,limit);
         const delta=Math.min(v.speed*dt,remaining,Number.isFinite(gap)?Math.max(0,gap-.1):Infinity);
         const before=v.pos;v.pos+=delta;
-        if(delta>0&&g.scenarioRoads?.has(e.road)){v.usedRoads??=[];if(!v.usedRoads.includes(e.road))v.usedRoads.push(e.road);}
         let p=vehiclePoint(g,v,s.time);
         if(!physical.free(v,p)){
           v.pos=before;v.speed=0;
           if(v.laneChange){v.laneChange.start+=dt;v.laneChange.end+=dt;}
           p=vehiclePoint(g,v,s.time);
-        }else{v.travel+=delta;if(v.laneChange&&s.time>=v.laneChange.end)delete v.laneChange;}
+        }else{v.travel+=delta;if(delta>0&&g.scenarioRoads?.has(e.road)){v.usedRoads??=[];if(!v.usedRoads.includes(e.road))v.usedRoads.push(e.road);}if(v.laneChange&&s.time>=v.laneChange.end)delete v.laneChange;}
         physical.put(v,p);
         if(v.speed<1)v.wait+=dt;
         if(v.pos>=e.exit-.05&&!v.blocked){

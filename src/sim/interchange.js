@@ -53,7 +53,7 @@ export function planInterchange(s,E,nodeId,style='compact'){
   // Use actual approach directions, but require a near-orthogonal crossing.
   let lower=arms.map((_,i)=>i).filter(i=>!pair.includes(i));
   if(lower.some(i=>Math.abs(Math.abs(delta(arms[i].angle,arms[pair[0]].angle))-Math.PI/2)>.13)||lower.length===2&&Math.PI-Math.abs(delta(arms[lower[0]].angle,arms[lower[1]].angle))>.13)return fail('Подходы должны быть почти перпендикулярны');
-  const near=40,outer=style==='wide'?280:260;
+  const near=40,outer=style==='wide'?340:320;
   if(arms.some(a=>a.len<outer+35))return fail('Недостаточная длина подходов: нужно не менее '+(outer+35)+' м');
   const unit=arms.map(a=>({x:Math.cos(a.angle),y:Math.sin(a.angle)}));
   const trumpet=arms.length===3;

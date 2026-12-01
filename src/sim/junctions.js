@@ -2,7 +2,7 @@ import {parkingPoint,parkingSamples} from './parking-maneuvers.js';
 import {at,clamp,dist,length} from './geometry.js';
 export function lanePoint(e,pos){
   const p=at(e.p,pos);
-  return {x:p.x-Math.sin(p.angle)*e.offset,y:p.y+Math.cos(p.angle)*e.offset,angle:p.angle,z:e.z};
+  return {x:p.x-Math.sin(p.angle)*e.offset,y:p.y+Math.cos(p.angle)*e.offset,angle:p.angle,z:(e.za??e.z)+((e.zb??e.z)-(e.za??e.z))*clamp(pos/Math.max(.001,e.len),0,1)};
 }
 export function prepareJunctions(g,type){
   const approaches=new Map();
@@ -43,7 +43,7 @@ export function connector(g,a,b){
     return {x:u*u*u*p.x+3*u*u*t*c.x+3*u*t*t*d.x+t*t*t*q.x,
       y:u*u*u*p.y+3*u*u*t*c.y+3*u*t*t*d.y+t*t*t*q.y};
   });
-  const value={points,len:length(points),node:a.b,from:a.key,to:b.key,entry:b.entry,z:a.z,zEnd:b.z};
+  const value={points,len:length(points),node:a.b,from:a.key,to:b.key,entry:b.entry,z:p.z,zEnd:q.z};
   g.connectors.set(key,value);return value;
 }
 export function vehicleLength(v){return v.kind==='bus'?13:v.kind==='truck'?11:6.4;}
