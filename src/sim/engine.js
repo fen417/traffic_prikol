@@ -3,7 +3,7 @@ import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
 import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots} from './fleet.js';
 import {
-  clamp,dist,lerp,length,at,projection,intersect,inside
+  clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius
 } from './geometry.js';
 // Deterministic transport simulation; no DOM dependencies.
 import {
@@ -353,6 +353,10 @@ export function engineFactory(C){
     const ns=new Map(s.nodes.map(n=>[n.id,n]));
     return s.buildings.find(x=>roadHitsBuilding(ps,width,x,ns.get(x.node),0));
   }
+ function radiusError(a,b,c,t){
+    const radius=minimumCurveRadius(a,b,c);
+    return radius+1e-6<t.radius?'Слишком малый радиус поворота: '+Math.floor(radius)+' м (нужно ≥ '+t.radius+' м)':null;
+  }
  function preview(s,cmd){
     let t=type(cmd.type);
     if(!t)return {
@@ -371,6 +375,8 @@ export function engineFactory(C){
     if((s.unlocks==="stage"&&t.stage>s.stage))return {
       ...v,ok:false,error:"Дорога ещё не открыта"
     };
+    const error=radiusError(a,b,cmd.control,t);
+    if(error)return {...v,ok:false,error,a:{x:a.x,y:a.y},b:{x:b.x,y:b.y}};
     if(Math.abs(z-(cmd.az??z))*6/v.len>t.grade)return {
       ...v,ok:false,error:"Слишком крутой подъём"
     };
@@ -501,6 +507,14 @@ export function engineFactory(C){
       if(!t||s.unlocks==="stage"&&t.stage>s.stage)return {
         ok:false,error:"Тип не открыт"
       };
+      let a=point(s,r.a),b=point(s,r.b),c=r.control;
+      // Validate the actual half being converted before mutating/splitting the road.
+      if(cmd.partial&&c){
+        const ac=lerp(a,c,.5),cb=lerp(c,b,.5),mid=lerp(ac,cb,.5);
+        if(cmd.end==='b'){a=mid;c=cb;}else{b=mid;c=ac;}
+      }
+      const error=radiusError(a,b,c,t);
+      if(error)return {ok:false,error};
       let len=length(shape(s,r));
       if(r.z===0&&r.kind==='ground'&&t.width>type(r.type).width){
         const hit=roadBuildingConflict(s,point(s,r.a),point(s,r.b),t.width,r.control);

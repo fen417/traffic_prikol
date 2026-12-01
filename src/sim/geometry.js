@@ -38,3 +38,15 @@ export function intersect(a,b,c,d){
 export function inside(p,t){
   return t.kind==="river"?p.x>=t.x&&p.x<=t.x+t.w&&p.y>=t.y&&p.y<=t.y+t.h:((p.x-t.x)/(t.w/2))**2+((p.y-t.y)/(t.h/2))**2<=1
 }
+
+// Exact minimum planar radius of a quadratic Bezier (not a polyline estimate).
+export function minimumCurveRadius(a,b,c){
+  if(!c)return Infinity;
+  if(![a,b,c].every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))return 0;
+  const ux=c.x-a.x,uy=c.y-a.y,wx=b.x-2*c.x+a.x,wy=b.y-2*c.y+a.y;
+  const ww=wx*wx+wy*wy,t=ww?clamp(-(ux*wx+uy*wy)/ww,0,1):0;
+  const speed=Math.hypot(ux+t*wx,uy+t*wy),cross=Math.abs(ux*wy-uy*wx);
+  // Collinear retracing or a zero tangent is a cusp, not a straight road.
+  if(speed<=1e-9*Math.max(1,Math.hypot(ux,uy),Math.sqrt(ww)))return 0;
+  return cross?2*speed**3/cross:Infinity;
+}
