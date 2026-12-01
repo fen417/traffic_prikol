@@ -127,7 +127,8 @@ export class ThreeWorld{
       const industrial=['industry','warehouse'].includes(b.kind),office=b.kind==='office',level=b.level||1;
       const w=industrial?34:office?26:23,l=industrial?24:office?21:18,h=office?12+level*5:industrial?7+level*2:8+level*2;
       const angle=Math.PI/2-Math.atan2(n.y-b.y,n.x-b.x);
-      add(name,{x:b.x,y:b.y,z:.2,angle,w,h,l});
+      const tint=new T.Color(['#ffffff','#f5eee0','#e9f0e7','#f0e9e2','#e9edf2'][b.id%5]);
+      add(name,{x:b.x,y:b.y,z:.2,angle,w,h,l,tint});
     }
     for(const p of [...details.props,...neighborhoods.props])add(p.name,p);
     for(const [key,{name,items}] of groups){
@@ -189,9 +190,11 @@ export class ThreeWorld{
     const shadow=zoom>(quality==='high'?.56:.85)&&quality!=='low'&&!this.software;
     this.renderer.shadowMap.enabled=shadow;
     this.sun.castShadow=shadow;
+    const shadowSize=quality==='high'?2048:1024;
+    if(shadow&&this.sun.shadow.mapSize.x!==shadowSize){this.sun.shadow.map?.dispose();this.sun.shadow.map=null;this.sun.shadow.mapSize.set(shadowSize,shadowSize);}
     this.lightMode=R.lightMode||'day';
     this.currentLight=applyLight(this,this.lightMode,s.time,R.cam,zoom);
-    if(this.contactMesh)this.contactMesh.visible=zoom>.25&&(R.layer==='all'||Number(R.layer)===0);
+    if(this.contactMesh)this.contactMesh.visible=zoom>.17&&(R.layer==='all'||Number(R.layer)===0);
     const span=Math.min(1300,Math.max(120,Math.max(w,h)/zoom*.6));
     Object.assign(this.sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:1,far:1800});
     this.sun.shadow.camera.updateProjectionMatrix();

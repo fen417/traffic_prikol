@@ -112,18 +112,19 @@ export function renderRoads(s,m,visible,details=null){
   }
   for(const road of roads){
     const {r,t,path:p,elevated,tunnel}=road,start=road.start||0,end=road.end??p.len,w=t.width;
-    const color=r.type===1?gravel:tunnel?rgb('#51575a'):asphalt;
+    const color=r.type===1?gravel:tunnel?rgb('#51575a'):elevated?rgb('#414950'):r.type>=9?rgb('#333d43'):r.type<=3?rgb('#484e4d'):asphalt;
     const sidewalk=r.type<=5&&!elevated&&!tunnel?1.6:.6;
     // Raised sidewalks / hard shoulders surround a single continuous asphalt ribbon.
     ribbon(m,road,s,start,end,0,w+sidewalk*2,-.025,curb);
     ribbon(m,road,s,start,end,0,w,0,color);
     for(const side of [-1,1]){
-      ribbon(m,road,s,start,end,side*(w/2+sidewalk*.5),sidewalk,.025,walk);
+      ribbon(m,road,s,start,end,side*(w/2+sidewalk*.5),sidewalk,.025,r.type>=9?rgb('#989b8e'):r.type===1?rgb('#b3a583'):walk);
+      if(!elevated&&!tunnel&&r.type!==1){ribbon(m,road,s,start,end,side*(w/2+.10),.22,.045,curb);wall(m,road,s,start,end,side*(w/2+.2),.01,.12,rgb('#858e88'));}
       ribbon(m,road,s,start,end,side*(w*.5-.45),.16,.045,paint);
     }
     const lo=Math.min(end,start+1.2),hi=Math.max(lo,end-1.2);
     if(t.backward&&!t.divided&&r.type!==1)lineMarks(m,road,s,lo,hi,0,.25);
-    if(t.divided&&t.backward)ribbon(m,road,s,lo,hi,0,2.1,.065,median);
+    if(t.divided&&t.backward){ribbon(m,road,s,lo,hi,0,2.1,.065,median);for(const side of [-1,1]){ribbon(m,road,s,lo,hi,side*.96,.16,.095,curb);if(r.type>=9)wall(m,road,s,lo,hi,side*.78,.065,.49,concrete);}}
     const half=t.backward?w/2:w,step=(half-(t.divided?1.1:0)-(t.backward?.55:1.1))/t.forward;
     for(const side of t.backward?[1,-1]:[1]){
       for(let i=1;i<t.forward;i++){
@@ -169,6 +170,9 @@ export function renderRoads(s,m,visible,details=null){
         if(s.buildings.some(b=>Math.hypot(b.x-pt[0],b.y-pt[1])<23))continue;
         details.props.push({name:'street-lamp',x:pt[0],y:pt[1],z:pt[2],angle:Math.atan2(q.dy,q.dx)+(side>0?0:Math.PI),w:2.7,h:6.5,l:2.7});
       }
+    }
+    if(!tunnel&&!elevated&&r.type>=9){
+      for(let d=start+18;d<end-18;d+=42)for(const side of [-1,1]){const q=section(road,d,side*(w/2+.32),height(road,s,d));m.box(q[0],q[1],q[2],.23,.23,.84,curb);m.box(q[0],q[1],q[2]+.69,.25,.25,.12,side===1?rgb('#b9503c'):paint);}
     }
     if(tunnel){
       // Portal only at the boundary of a tunnel chain, never between two tunnel sections.

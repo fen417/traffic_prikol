@@ -86,20 +86,26 @@ function terrainMesh(s,m,treeInstance=null,options={}){
     width:C.width,height:C.height
   },size=b.width>5000?108:36,seed=s.seed;
  if(options.ground!==false){
- for(let y=0;
-  y<b.height;
-  y+=size)for(let x=0;
-  x<b.width;
-  x+=size){
-    let x2=Math.min(b.width,x+size),y2=Math.min(b.height,y+size),a=terrainHeight(s,x,y),d=terrainHeight(s,x2,y2),c=terrainHeight(s,x2,y),e=terrainHeight(s,x,y2),k=.96+hash(x/size|0,y/size|0,seed)*.09;
-    const tone=(px,py,h)=>{
-      const dx=(terrainHeight(s,px+4,py)-terrainHeight(s,px-4,py))/8,dy=(terrainHeight(s,px,py+4)-terrainHeight(s,px,py-4))/8;
-      return landscapeTone(px,py,h,Math.hypot(dx,dy),seed);
-    };
-    const ca=tone(x,y,a),cb=tone(x2,y,c),cc=tone(x2,y2,d),cd=tone(x,y2,e);
-    m.triColors([x,y,a],[x2,y,c],[x2,y2,d],ca,cb,cc);
-    m.triColors([x,y,a],[x2,y2,d],[x,y2,e],ca,cc,cd);
-  }
+ const axes=(limit,axis,span)=>{
+   const base=[0,limit];for(let x=size;x<limit;x+=size)base.push(x);
+   const extra=[];
+   for(const m of s.terrain.filter(t=>t.kind==='mountain')){
+     const lo=Math.max(0,m[axis]-m[span]/2),hi=Math.min(limit,m[axis]+m[span]/2);
+     if(hi<=lo)continue;
+     const count=Math.max(2,Math.min(12,Math.ceil((hi-lo)/24)));
+     for(let i=0;i<=count;i++)extra.push(lo+(hi-lo)*i/count);
+   }
+   return [...new Set([...base,...extra.slice(0,96)])].sort((a,b)=>a-b);
+ };
+ const xs=axes(b.width,'x','w'),ys=axes(b.height,'y','h');
+ const verts=ys.map(y=>xs.map(x=>{
+   const h=terrainHeight(s,x,y),dx=(terrainHeight(s,x+4,y)-terrainHeight(s,x-4,y))/8,dy=(terrainHeight(s,x,y+4)-terrainHeight(s,x,y-4))/8;
+   return {p:[x,y,h],c:landscapeTone(x,y,h,Math.hypot(dx,dy),seed)};
+ }));
+ for(let j=1;j<ys.length;j++)for(let i=1;i<xs.length;i++){
+   const a=verts[j-1][i-1],b=verts[j-1][i],c=verts[j][i],d=verts[j][i-1];
+   m.triColors(a.p,b.p,c.p,a.c,b.c,c.c);m.triColors(a.p,c.p,d.p,a.c,c.c,d.c);
+ }
  for(let t of s.terrain){
     if(t.kind==='river'){
       for(const side of [-1,1]){const x=side<0?t.x:t.x+t.w,outer=clamp(x+side*7,0,b.width),inner=clamp(x+side*2,0,b.width);m.quad([x,t.y,.20],[inner,t.y,.20],[inner,t.y+t.h,.20],[x,t.y+t.h,.20],rgb('#9a9475'));m.quad([inner,t.y,.19],[outer,t.y,.19],[outer,t.y+t.h,.19],[inner,t.y+t.h,.19],rgb('#b7b18a'));}
@@ -234,8 +240,9 @@ function buildingMesh(s,m,plotsOnly=false){
     let p=nodes.get(b.node);
     if(!p)continue;
     let x=b.x,y=b.y,kind=b.kind,level=b.level||1,a=Math.atan2(p.y-y,p.x-x)+Math.PI/2,industrial=kind==='industry'||kind==='warehouse',office=kind==='office',w=industrial?34:office?26:23,l=industrial?24:office?21:18,h=office?9+level*5:industrial?6+level*2:4+level*2,col=rgb((houseColors[kind]||houseColors.home)[b.id%3]);
-    m.box(x+4,y+5,.06,w+15,l+15,.08,palette.shadow,a);
-    m.box(x,y,.09,w+10,l+10,.12,rgb('#c0c5ab'),a);
+    m.box(x+2,y+3,.06,w+11,l+11,.07,rgb('#858f6e'),a);
+    const plotColor=kind==='home'?['#a5b486','#9fae79','#a8ad82'][b.id%3]:industrial?'#aaa79a':'#b7b9ab';
+    m.box(x,y,.09,w+8,l+8,.12,rgb(plotColor),a);
     m.strip(p,{
       x,y
     },4,.13,.13,rgb('#949b8b'));

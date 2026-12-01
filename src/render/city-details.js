@@ -103,6 +103,20 @@ export function renderNeighborhoods(s,m){
         else add('fence-low',u,v,5.0,1.4,.38,f.angle);
       }
     }
+    for(const sign of [-1,1]){
+      const u=-l*.18,v=sign*(side+3.2),p=f.point(u,v);
+      if(!clear(s,p,4.6,b.id,roads))continue;
+      if(b.kind==='home'){
+        rect(m,f,u-3.2,u+3.2,v-1.8,v+1.8,.24,rgb('#8f8067'));
+        for(let k=-1;k<=1;k++){const q=f.point(u+k*2,v);m.disc(q.x,q.y,.25,.92,rgb('#617b48'),7);m.cone(q.x,q.y,.25,1.05,.85,rgb('#789454'),7);}
+        add('fence-low',u,v+sign*2,5.8,1,.28,f.angle);
+      }else if(b.kind==='industry'||b.kind==='warehouse'){
+        const c=['#86725c','#758a85','#a18b64'][b.id%3];
+        rect(m,f,u-3.5,u+3.5,v-2.2,v+2.2,.24,yard);
+        for(let k=-1;k<=1;k++){const q=f.point(u+k*2.1,v);m.box(q.x,q.y,.25,1.7,2.6,1.7,rgb(c),f.angle);}
+      }else{rect(m,f,u-3.2,u+3.2,v-2.1,v+2.1,.24,pavers);add('planter',u,v,3.4,1.3,2.3);}
+      plots++;
+    }
     if(b.kind==='shop'){
       const p=f.point(front-.65,0);
       if(clear(s,p,3,b.id,roads))props.push({name:'awning',x:p.x,y:p.y,z:3.5,angle:f.angle+Math.PI/2,w:8,h:1.5,l:2.7});
