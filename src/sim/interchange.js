@@ -81,7 +81,7 @@ export function planInterchange(s,E,nodeId,style='compact'){
     if(u!==missing&&v!==missing)add(outerIds[v],outerIds[u],4,{x:n.x,y:n.y},'right');
     if(!trumpet)loop(u,v);
     else if(v===missing)loop(u,v);
-    else if(v===lower[0])add(innerIds[v],innerIds[u],4,{x:n.x,y:n.y},'direct');
+    else if(u===lower[0])add(innerIds[u],innerIds[v],4,{x:n.x,y:n.y},'direct');
   }
   // With the stem immediately before the missing arm's opposite main leg,
   // the direct left turn is from the stem to its clockwise predecessor.

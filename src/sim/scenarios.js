@@ -1,3 +1,4 @@
+import {segmentHitsTerrain,length,dist} from './geometry.js';
 export const SCENARIOS=[
  {
   name:'Два берега',en:'Two towns',goal:'Соедините две независимые сети',angles:[180,0],target:30,limit:260,budget:18000,stage:2
@@ -59,8 +60,8 @@ export function setupScenario(s,api,training=false){
   s.unlocks='stage';
   let ends=[];
   for(let [i,deg] of d.angles.entries()){
-    let a=deg*Math.PI/180,r=d.offset?520+(i%2)*130:d.cascade?770:570;
-    let x=center.x+Math.cos(a)*r,y=center.y+Math.sin(a)*r,t=addTown(s,x,y,['Северный','Восточный','Южный','Западный','Пригород'][i]),n=s.nodes.find(n=>n.id===t.center),p=node(s,center.x+Math.cos(a)*(d.cascade?250:200),center.y+Math.sin(a)*(d.cascade?250:200),0);
+    let a=deg*Math.PI/180,r=d.offset?520+(i%2)*130:d.cascade?770:d.require==='grade'&&!d.rail?660:570;
+    let x=center.x+Math.cos(a)*r,y=center.y+Math.sin(a)*r,t=addTown(s,x,y,['Северный','Восточный','Южный','Западный','Пригород'][i]),n=s.nodes.find(n=>n.id===t.center),p=node(s,center.x+Math.cos(a)*(d.cascade?250:d.require==='grade'&&!d.rail?340:200),center.y+Math.sin(a)*(d.cascade?250:d.require==='grade'&&!d.rail?340:200),0);
     // Link the outer street node facing the regional road, not the centre.
     // Otherwise cardinal roads duplicate an existing local street for 105–125 m.
     const localIds=new Set(s.buildings.filter(b=>b.town===t.id&&b.node!==n.id).map(b=>b.node));
@@ -93,27 +94,69 @@ export function setupScenario(s,api,training=false){
     road(s,a,b,9)
   }
 }
-export function scenarioSatisfied(s,E){
-  let require=s.scenario?.require;
-  if(require==='bridge')return s.roads.some(r=>r.kind==='bridge');
-  if(require==='grade')return s.roads.some(r=>r.z>0||r.kind==='elevated');
-  if(require==='ring'){
-    let rs=s.roads.filter(r=>E.type(r.type).backward===0),adj=new Map();
-    for(let r of rs){
-      if(!adj.has(r.a))adj.set(r.a,[]);
-      adj.get(r.a).push(r.b)
-    }for(let start of adj.keys()){
-      let stack=[[start,[start]]];
-      while(stack.length){
-        let [a,path]=stack.pop();
-        if(path.length>16)continue;
-        for(let b of adj.get(a)||[]){
-          if(b===start&&path.length>=3)return true;
-          if(!path.includes(b))stack.push([b,[...path,b]])
-        }
-      }
-    }return false
-  }return true
+// Detect structures on the actual graph, not merely road labels.
+function segmentIntersection(a,b,c,d){
+ const ux=b.x-a.x,uy=b.y-a.y,vx=d.x-c.x,vy=d.y-c.y,k=ux*vy-uy*vx;if(Math.abs(k)<1e-8)return null;
+ const x=c.x-a.x,y=c.y-a.y,t=(x*vy-y*vx)/k,u=(x*uy-y*ux)/k;
+ return t>=0&&t<=1&&u>=0&&u<=1?{t,u}:null;
+}
+function roadPath(s,g,r){const ps=g.geometry.get(r.id)?.p||[],a=g.ns.get(r.a),b=g.ns.get(r.b),len=length(ps);let d=0;return ps.map((p,i)=>{if(i)d+=dist(ps[i-1],p);return {...p,z:a.z+(b.z-a.z)*d/Math.max(.001,len)};});}
+export function scenarioFeatureRoads(s,g,type){
+ const require=s.scenario?.require,ids=new Set();
+ if(!require)return ids;
+ if(require==='bridge'){
+   // A river-spanning connected component of actual bridge/elevated roads must reach both banks.
+   for(const river of s.terrain.filter(t=>t.kind==='river')){
+     const rs=s.roads.filter(r=>r.kind==='bridge'||r.kind==='elevated'||r.z>0).filter(r=>{const p=g.geometry.get(r.id)?.p||[];return p.slice(1).some((v,i)=>segmentHitsTerrain(p[i],v,river));});
+     const remaining=new Set(rs);
+     while(remaining.size){const first=remaining.values().next().value,group=[first],nodes=new Set([first.a,first.b]);remaining.delete(first);
+       for(let changed=true;changed;){changed=false;for(const r of remaining)if(nodes.has(r.a)||nodes.has(r.b)){remaining.delete(r);group.push(r);nodes.add(r.a);nodes.add(r.b);changed=true;}}
+       const points=group.flatMap(r=>g.geometry.get(r.id)?.p||[]);
+       if(points.some(p=>p.x<=river.x)&&points.some(p=>p.x>=river.x+river.w))for(const r of group)ids.add(r.id);
+     }
+   }
+ }else if(require==='ring'){
+   const rs=s.roads.filter(r=>type(r.type).backward===0),out=new Map();
+   for(const r of rs){if(!out.has(r.a))out.set(r.a,[]);out.get(r.a).push(r);}
+   // For each edge, find a directed return path with at least two other nodes.
+   for(const r of rs){const seen=new Set([r.b]),q=[r.b];for(let i=0;i<q.length;i++)for(const x of out.get(q[i])||[]){
+     if(x.b===r.a&&q[i]!==r.b){ids.add(r.id);break;}
+     if(x.b!==r.a&&!seen.has(x.b)){seen.add(x.b);q.push(x.b);}
+   }}
+ }else if(require==='grade'){
+   const paths=s.roads.map(r=>({r,p:roadPath(s,g,r)}));
+   const crosses=(a,b)=>{for(let i=1;i<a.length;i++)for(let j=1;j<b.length;j++){
+     const h=segmentIntersection(a[i-1],a[i],b[j-1],b[j]);if(!h)continue;
+     const z=a[i-1].z+(a[i].z-a[i-1].z)*h.t,w=b[j-1].z+(b[j].z-b[j-1].z)*h.u;
+     if(Math.abs(z-w)>=.8)return true;
+   }return false;};
+   const rail=s.scenario.name==='Железнодорожный переезд'||s.scenario.en==='Rail crossing';
+   for(const a of paths){
+     if(!a.p.some(p=>Math.abs(p.z)>.1))continue;
+     if(rail){for(const track of s.transit?.tracks||[]){const p=s.transit.stations.find(x=>x.id===track.a),q=s.transit.stations.find(x=>x.id===track.b);if(p&&q&&track.kind==='rail'&&crosses(a.p,[{...p,z:0},{...q,z:0}]))ids.add(a.r.id);}}
+     else if(paths.some(b=>a!==b&&crosses(a.p,b.p)))ids.add(a.r.id);
+   }
+ }
+ return ids;
+}
+export function recordScenarioJourney(s,g,v,origin,destination){
+ if(!s.scenario?.require||!origin||!destination||origin.town===destination.town)return;
+ const used=(v.usedRoads||[]).filter(id=>g.scenarioRoads?.has(id));
+ if(!used.length)return;
+ s.scenarioEvidence??=[];
+ s.scenarioEvidence.push({from:origin.town,to:destination.town,roads:[...new Set(used)]});
+ if(s.scenarioEvidence.length>1000)s.scenarioEvidence.shift();
+}
+export function scenarioProgress(s,g){
+ if(!s.scenario?.require)return {used:0,needed:0,od:0};
+ const evidence=(s.scenarioEvidence||[]).filter(e=>e.roads.some(id=>g.scenarioRoads?.has(id)));
+ return {used:evidence.length,needed:Math.max(2,Math.ceil(s.target*.1)),od:new Set(evidence.map(e=>e.from+':'+e.to)).size};
+}
+export function scenarioSatisfied(s,E,g){
+ if(!s.scenario?.require)return true;
+ g??=E.graph(s);
+ const p=scenarioProgress(s,g);
+ return p.used>=p.needed&&p.od>=Math.min(2,s.towns.length);
 }
 export function scoreScenario(s){
   let speed=Math.min(1,s.target/Math.max(1,s.time)*3.2),budget=Math.max(0,Math.min(1,s.cash/Math.max(1,s.scenario?.budget||1))),flow=Math.min(1,(s.stats.crossTownTrips||0)/Math.max(1,s.target));

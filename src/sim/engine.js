@@ -14,7 +14,7 @@ import {
   validateSave
 } from '../save/format.js';
 import {
-  setupScenario,scenarioSatisfied,scoreScenario
+  setupScenario,scenarioSatisfied,scoreScenario,scenarioFeatureRoads,recordScenarioJourney,scenarioProgress
 } from './scenarios.js';
 import {
   ensureTransit,transitPlan,queueTransit,finishBus,stepTransit,trainPositions,crossings,crossingGap
@@ -186,6 +186,7 @@ export function engineFactory(C){
     };
     prepareJunctions(g,type);
     g.crossings=crossings(s,g,intersect);
+    if(s.scenario?.require)g.scenarioRoads=scenarioFeatureRoads(s,g,type);
     return g
   }
  function districtAllows(d,k){
@@ -743,7 +744,7 @@ export function engineFactory(C){
     b.unreachable=0;
     return true
   }
- function finish(s,v){
+ function finish(s,v,g){
     if(v.line){
       finishBus(s,v,C);
       return
@@ -754,6 +755,7 @@ export function engineFactory(C){
     s.stats.trips++;
     let origin=s.buildings.find(b=>b.id===v.origin),destination=s.buildings.find(b=>b.id===v.destination);
     if(origin&&destination&&origin.town!==destination.town)s.stats.crossTownTrips=(s.stats.crossTownTrips||0)+1;
+    recordScenarioJourney(s,g,v,origin,destination);
     if(v.kind==="truck"&&v.purpose!=="return")s.stats.goods++;
     recordJourney(s,v.tripCreated??v.created,(v.queueWait||0)+v.wait);
     s.stats.distance+=v.travel;
@@ -857,7 +859,7 @@ export function engineFactory(C){
         else{physical.put(v,p);v.speed=delta/dt;v.travel+=delta;}
         if(t.progress>=t.len-1e-6){
           delete v.parking;
-          if(t.phase==='arrival'){done.add(v.id);finish(s,v);}
+          if(t.phase==='arrival'){done.add(v.id);finish(s,v,g);}
           else{v.justTurned=true;v.speed=0;}
         }
         continue;
@@ -940,6 +942,7 @@ export function engineFactory(C){
         v.speed=clamp(v.speed+clamp(acc,-7,2)*dt,0,limit);
         const delta=Math.min(v.speed*dt,remaining,Number.isFinite(gap)?Math.max(0,gap-.1):Infinity);
         const before=v.pos;v.pos+=delta;
+        if(delta>0&&g.scenarioRoads?.has(e.road)){v.usedRoads??=[];if(!v.usedRoads.includes(e.road))v.usedRoads.push(e.road);}
         let p=vehiclePoint(g,v,s.time);
         if(!physical.free(v,p)){
           v.pos=before;v.speed=0;
@@ -962,7 +965,7 @@ export function engineFactory(C){
             const t=planParking(s,g,b,agent,lanePoint(e,e.exit),'arrival',physical,occupiedSlots(s,b.id,agent.id));
             if(!t){v.parkingRetry=s.time+2;v.speed=0;continue;}
             agent.reservedParking={building:b.id,slot:t.slot};v.pos=e.exit;v.parking=t;v.speed=0;delete v.laneChange;physical.reserve(v,t);
-          }else{done.add(v.id);finish(s,v);physical.remove(v.id);}
+          }else{done.add(v.id);finish(s,v,g);physical.remove(v.id);}
         }
       }
     }
@@ -1027,9 +1030,7 @@ export function engineFactory(C){
       }
     }
  if(s.mode==="challenge"||s.mode==="training"){
-      if((s.stats.crossTownTrips||0)>=s.target&&s.towns.every(t=>t.connected)&&scenarioSatisfied(s,{
-        type
-      })){
+      if((s.stats.crossTownTrips||0)>=s.target&&s.towns.every(t=>t.connected)&&scenarioSatisfied(s,{type},g)){
         s.won=true;
         s.rating=scoreScenario(s);
         s.paused=true
@@ -1100,7 +1101,7 @@ export function engineFactory(C){
       }]:[]
     });
     return {
-      ...s,transit:{
+      ...s,scenarioProgress:scenarioProgress(s,g),transit:{
         stations:tr.stations,tracks:tr.tracks
       },bounds:bounds(s),trains,parkedBuses,parkedCars:parkedPrivateCars(s),recoveries:recoveryPositions(s),crossingList,vehicles:positions,roads:s.roads.map(r=>({
         ...r,points:g.geometry.get(r.id)?.p||[],len:g.geometry.get(r.id)?.len||0,load:load[r.id]||{
