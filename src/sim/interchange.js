@@ -103,7 +103,8 @@ export function planInterchange(s,E,nodeId,style='compact'){
     return {a:i>=0&&r.a===nodeId?outerIds[i]:'n'+r.a,b:i>=0&&r.b===nodeId?outerIds[i]:'n'+r.b,path:sample(a,b,r.control)};
   });
   for(let i=0;i<geometry.length;i++)if([...geometry.slice(0,i),...existing].some(b=>geometricConflict(geometry[i],b)))return fail('Съезды пересекаются вне общего узла или не имеют достаточного просвета');
-  cost=Math.ceil(cost);if(s.mode!=='sandbox'&&s.cash<cost)return {...fail('Недостаточно средств'),cost,ghost};
+  // The removed ground approaches were already paid for; charge the net rebuild.
+  cost=Math.ceil(Math.max(0,cost-arms.reduce((sum,a)=>sum+outer*E.type(a.type).price,0)));if(s.mode!=='sandbox'&&s.cash<cost)return {...fail('Недостаточно средств'),cost,ghost};
   return {ok:true,cost,arms,points,links,ghost,style,topology:trumpet?'trumpet':'cloverleaf'};
 }
 export function buildInterchange(s,E,nodeId,style){

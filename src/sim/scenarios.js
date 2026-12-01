@@ -22,13 +22,13 @@ export const SCENARIOS=[
   name:'Слияние шоссе',en:'Highway merge',goal:'Организуйте безопасное слияние трёх магистралей',angles:[180,0,225],target:70,limit:420,budget:55000,stage:7,highway:true
 },
  {
-  name:'Труба',en:'Trumpet',goal:'Соедините три магистрали развязкой разных уровней',angles:[180,0,270],target:80,limit:470,budget:65000,stage:8,highway:true,require:'grade'
+  name:'Труба',en:'Trumpet',goal:'Соедините три магистрали развязкой разных уровней',angles:[180,0,270],target:80,limit:470,budget:105000,stage:8,highway:true,require:'grade'
 },
  {
-  name:'Клевер',en:'Cloverleaf',goal:'Разделите пересекающиеся магистрали по высоте',angles:[0,90,180,270],target:85,limit:510,budget:80000,stage:8,highway:true,require:'grade'
+  name:'Клевер',en:'Cloverleaf',goal:'Разделите пересекающиеся магистрали по высоте',angles:[0,90,180,270],target:85,limit:510,budget:140000,stage:8,highway:true,require:'grade'
 },
  {
-  name:'Ромб',en:'Diamond',goal:'Подключите местную дорогу к скоростной магистрали',angles:[0,90,180,270],target:90,limit:530,budget:75000,stage:8,highway:true,require:'grade',local:true
+  name:'Ромб',en:'Diamond',goal:'Подключите местную дорогу к скоростной магистрали',angles:[0,90,180,270],target:90,limit:530,budget:110000,stage:8,highway:true,require:'grade',local:true
 },
  {
   name:'Железнодорожный переезд',en:'Rail crossing',goal:'Разведите железную дорогу и автомобильные потоки',angles:[0,90,180,270],target:95,limit:560,budget:90000,stage:8,require:'grade',rail:true
@@ -116,13 +116,22 @@ export function scenarioFeatureRoads(s,g,type){
      }
    }
  }else if(require==='ring'){
-   const rs=s.roads.filter(r=>type(r.type).backward===0),out=new Map();
-   for(const r of rs){if(!out.has(r.a))out.set(r.a,[]);out.get(r.a).push(r);}
-   // For each edge, find a directed return path with at least two other nodes.
-   for(const r of rs){const seen=new Set([r.b]),q=[r.b];for(let i=0;i<q.length;i++)for(const x of out.get(q[i])||[]){
-     if(x.b===r.a&&q[i]!==r.b){ids.add(r.id);break;}
-     if(x.b!==r.a&&!seen.has(x.b)){seen.add(x.b);q.push(x.b);}
-   }}
+   const rs=s.roads.filter(r=>type(r.type).backward===0),out=new Map(),incoming=new Map();
+   for(const r of rs){if(!out.has(r.a))out.set(r.a,[]);out.get(r.a).push(r);if(!incoming.has(r.b))incoming.set(r.b,[]);incoming.get(r.b).push(r);}
+   // Strongly connected components; a roundabout has one circulating
+   // carriageway and at least three distinct externally connected entries/exits.
+   const unvisited=new Set([...out.keys(),...incoming.keys()]);
+   function reachable(start,map,next){const seen=new Set([start]),q=[start];for(let i=0;i<q.length;i++)for(const r of map.get(q[i])||[]){const v=next(r);if(!seen.has(v)){seen.add(v);q.push(v);}}return seen;}
+   while(unvisited.size){
+     const root=unvisited.values().next().value,a=reachable(root,out,r=>r.b),b=reachable(root,incoming,r=>r.a);
+     const component=new Set([...a].filter(n=>b.has(n)));for(const n of component)unvisited.delete(n);
+     if(component.size<3)continue;
+     const cycle=rs.filter(r=>component.has(r.a)&&component.has(r.b));
+     if(cycle.length!==component.size||[...component].some(n=>cycle.filter(r=>r.a===n).length!==1||cycle.filter(r=>r.b===n).length!==1))continue;
+     const approaches=new Set();for(const r of s.roads){if(component.has(r.a)!==component.has(r.b))approaches.add(component.has(r.a)?r.a:r.b);}
+     if(approaches.size<3)continue;
+     for(const r of cycle)ids.add(r.id);
+   }
  }else if(require==='grade'){
    const paths=s.roads.map(r=>({r,p:roadPath(s,g,r)}));
    const crosses=(a,b)=>{for(let i=1;i<a.length;i++)for(let j=1;j<b.length;j++){
@@ -141,6 +150,7 @@ export function scenarioFeatureRoads(s,g,type){
 }
 export function recordScenarioJourney(s,g,v,origin,destination){
  if(!s.scenario?.require||!origin||!destination||origin.town===destination.town)return;
+ if(s.scenario.require==='bridge'){const a=s.towns.find(t=>t.id===origin.town),b=s.towns.find(t=>t.id===destination.town);if(!a||!b||!s.terrain.some(t=>t.kind==='river'&&(a.x<=t.x&&b.x>=t.x+t.w||b.x<=t.x&&a.x>=t.x+t.w)))return;}
  const used=(v.usedRoads||[]).filter(id=>g.scenarioRoads?.has(id));
  if(!used.length)return;
  s.scenarioEvidence??=[];

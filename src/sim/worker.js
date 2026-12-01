@@ -311,7 +311,7 @@ case 'lineDelete':r=transact(()=>{
         removeLine(s,m.id,g);return {ok:true};
       });break;
 case 'interchangePreview':send('interchangePreview',{
-        result:planInterchange(s,E,m.id,m.style)
+        result:s.stage<8&&s.unlocks!=='all'?{ok:false,error:'Развязки открываются на этапе 8'}:planInterchange(s,E,m.id,m.style)
       });
       return;
 case 'interchange':r=transact(()=>s.stage<8&&s.unlocks!=='all'?{

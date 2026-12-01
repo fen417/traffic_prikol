@@ -300,7 +300,7 @@ export function stepTransit(s,g,dt,C,route,loads){
         if(!p)continue;
         let e=g.edges.get(p.path[0]);
         if(!e||s.vehicles.some(v=>(v.edge===e.key||v.laneChange?.from===e.key)&&v.pos<e.entry+17||v.turn?.to===e.key||v.turn?.node===e.a||bodiesOverlap({...lanePoint(e,e.entry),kind:'bus'},{...vehiclePoint(g,v,s.time),kind:v.kind})))continue;
-        physical??=occupancyIndex(g,s.parkingManeuvers?[...s.vehicles,...parkedPrivateCars(s)]:s.vehicles,s.time);
+        physical??=occupancyIndex(g,s.parkingManeuvers?[...s.vehicles,...parkedPrivateCars(s).filter(v=>!v.towing)]:s.vehicles,s.time);
         if(!physical.free({id:f.id,kind:'bus'},lanePoint(e,e.entry)))continue;
         board(s,l,f,l.stops[f.stopIndex]);
         s.vehicles.push({
