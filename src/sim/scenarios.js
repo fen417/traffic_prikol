@@ -162,21 +162,24 @@ export function scenarioFeatureRoads(s,g,type,route){
      }
    }
  }else if(require==='ring'){
-   const rs=s.roads.filter(r=>type(r.type).backward===0),out=new Map(),incoming=new Map();
-   for(const r of rs){if(!out.has(r.a))out.set(r.a,[]);out.get(r.a).push(r);if(!incoming.has(r.b))incoming.set(r.b,[]);incoming.get(r.b).push(r);}
-   // Strongly connected components; a roundabout has one circulating
-   // carriageway and at least three distinct externally connected entries/exits.
-   const unvisited=new Set([...out.keys(),...incoming.keys()]);
-   function reachable(start,map,next){const seen=new Set([start]),q=[start];for(let i=0;i<q.length;i++)for(const r of map.get(q[i])||[]){const v=next(r);if(!seen.has(v)){seen.add(v);q.push(v);}}return seen;}
-   while(unvisited.size){
-     const root=unvisited.values().next().value,a=reachable(root,out,r=>r.b),b=reachable(root,incoming,r=>r.a);
-     const component=new Set([...a].filter(n=>b.has(n)));for(const n of component)unvisited.delete(n);
-     if(component.size<3)continue;
-     const cycle=rs.filter(r=>component.has(r.a)&&component.has(r.b));
-     if(cycle.length!==component.size||[...component].some(n=>cycle.filter(r=>r.a===n).length!==1||cycle.filter(r=>r.b===n).length!==1))continue;
-     // A common external entry/exit junction is valid: count actual
-     // connections and directionality, not distinct attachment vertices.
-     const approaches=s.roads.filter(r=>component.has(r.a)!==component.has(r.b));
+   const rs=s.roads.filter(r=>type(r.type).backward===0),out=new Map(),incident=new Map();
+   for(const r of s.roads)for(const n of [r.a,r.b]){if(!incident.has(n))incident.set(n,[]);incident.get(n).push(r);}
+   for(const r of rs){if(!out.has(r.a))out.set(r.a,[]);out.get(r.a).push(r);}
+   // Find individual circulating loops. A common exterior junction can be
+   // part of the same strongly connected component without being part of the ring.
+   const checked=new Set();
+   for(const first of rs){
+     const prev=new Map([[first.b,null]]),q=[first.b];
+     for(let i=0;i<q.length&&!prev.has(first.a);i++)for(const r of out.get(q[i])||[]){
+       if(r===first||prev.has(r.b))continue;prev.set(r.b,r);q.push(r.b);
+     }
+     if(!prev.has(first.a))continue;
+     const cycle=[first];let n=first.a;
+     while(n!==first.b){const r=prev.get(n);if(!r)break;cycle.push(r);n=r.a;}
+     if(cycle.length<3)continue;
+     const signature=cycle.map(r=>r.id).sort((a,b)=>a-b).join(':');if(checked.has(signature))continue;checked.add(signature);
+     const component=new Set(cycle.flatMap(r=>[r.a,r.b]));
+     const approaches=[...new Set([...component].flatMap(n=>incident.get(n)||[]))].filter(r=>component.has(r.a)!==component.has(r.b));
      const inbound=approaches.some(r=>component.has(r.b)&&type(r.type).forward||component.has(r.a)&&type(r.type).backward);
      const outbound=approaches.some(r=>component.has(r.a)&&type(r.type).forward||component.has(r.b)&&type(r.type).backward);
      if(approaches.length<2||!inbound||!outbound)continue;

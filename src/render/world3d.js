@@ -1,3 +1,4 @@
+import {terrainHeight} from '../sim/geometry.js';
 import {BoundsGrid} from './mesh-chunks.js';
 // Lightweight orthographic 3D renderer, independent from simulation. All meshes are original procedural geometry.
 import {
@@ -61,14 +62,6 @@ class Mesh {
     let nx=-dy/l,ny=dx/l;
     this.quad([a.x+nx*(offset-w/2),a.y+ny*(offset-w/2),za],[a.x+nx*(offset+w/2),a.y+ny*(offset+w/2),za],[b.x+nx*(offset+w/2),b.y+ny*(offset+w/2),zb],[b.x+nx*(offset-w/2),b.y+ny*(offset-w/2),zb],col)
   }
-}
-function terrainHeight(s,x,y){
-  let h=0;
-  for(let t of s.terrain){
-    if(t.kind!=='mountain')continue;
-    let d=((x-t.x)/(t.w*.5))**2+((y-t.y)/(t.h*.5))**2;
-    if(d<1)h=Math.max(h,(1-d)**1.5*Math.min(145,Math.min(t.w,t.h)*.26))
-  }return h
 }
 function inWater(s,x,y){
   return s.terrain.some(t=>t.kind==='river'?x>=t.x&&x<=t.x+t.w&&y>=t.y&&y<=t.y+t.h:t.kind==='lake'&&((x-t.x)/(t.w*.5))**2+((y-t.y)/(t.h*.5))**2<=1)

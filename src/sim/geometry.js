@@ -72,3 +72,51 @@ export function curvePolyline(a,b,c,tolerance=.05){
     subdivide(a,ac,mid,depth+1);subdivide(mid,cb,b,depth+1);
   }subdivide(a,c,b,0);return out;
 }
+
+// Exact clipped interval along a segment, in normalized distance [0,1].
+export function terrainInterval(a,b,t){
+ if(t.kind==='river'){
+   let lo=0,hi=1;
+   for(const [axis,min,max] of [['x',t.x,t.x+t.w],['y',t.y,t.y+t.h]]){
+     const d=b[axis]-a[axis];if(!d){if(a[axis]<min||a[axis]>max)return null;continue;}
+     const u=(min-a[axis])/d,v=(max-a[axis])/d;lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));if(lo>hi)return null;
+   }return [lo,hi];
+ }
+ const x=(a.x-t.x)/(t.w/2),y=(a.y-t.y)/(t.h/2),u=(b.x-a.x)/(t.w/2),v=(b.y-a.y)/(t.h/2),A=u*u+v*v,B=2*(x*u+y*v),C=x*x+y*y-1;
+ if(A<1e-16)return C<=0?[0,1]:null;
+ const D=B*B-4*A*C;if(D<0)return null;
+ const lo=Math.max(0,(-B-Math.sqrt(D))/(2*A)),hi=Math.min(1,(-B+Math.sqrt(D))/(2*A));return lo<=hi?[lo,hi]:null;
+}
+export function terrainHeight(s,x,y){
+ let h=0;
+ for(const t of s.terrain||[]){if(t.kind!=='mountain')continue;const d=((x-t.x)/(t.w*.5))**2+((y-t.y)/(t.h*.5))**2;if(d<1)h=Math.max(h,(1-d)**1.5*Math.min(145,Math.min(t.w,t.h)*.26));}
+ return h;
+}
+// Use union intervals to avoid charging twice for overlapping terrain.
+export function structureLengths(samples,terrain){
+ let bridge=0,tunnel=0;
+ for(let i=1;i<samples.length;i++){
+   const a=samples[i-1],b=samples[i],len=dist(a,b),ranges=[];
+   for(const t of terrain){if(!['river','lake','mountain'].includes(t.kind))continue;const hit=terrainInterval(a,b,t);if(hit&&hit[1]>hit[0])ranges.push({lo:hit[0],hi:hit[1],mount:t.kind==='mountain'});}
+   const edges=[0,1,...ranges.flatMap(r=>[r.lo,r.hi])].sort((a,b)=>a-b);
+   for(let j=1;j<edges.length;j++){const l=edges[j]-edges[j-1],m=(edges[j]+edges[j-1])/2,hits=ranges.filter(r=>r.lo<=m&&m<=r.hi);if(hits.some(r=>r.mount))tunnel+=l*len;else if(hits.length)bridge+=l*len;}
+ }return {bridge,tunnel,ground:Math.max(0,length(samples)-bridge-tunnel)};
+}
+// Check the actual rendered altitude against mountain geometry. Include each
+// segment's closest point to the elliptical peak as well as short samples.
+export function mountainClearance(s,samples,za,zb,width=0){
+ const len=length(samples);let along=0,min=Infinity;
+ for(let i=1;i<samples.length;i++){
+   const a=samples[i-1],b=samples[i],d=dist(a,b),n=Math.max(1,Math.ceil(d/4)),nx=-(b.y-a.y)/Math.max(.001,d),ny=(b.x-a.x)/Math.max(.001,d);
+   for(const off of [-width/2,0,width/2]){
+     const x={x:a.x+nx*off,y:a.y+ny*off},y={x:b.x+nx*off,y:b.y+ny*off};
+     for(const m of s.terrain.filter(t=>t.kind==='mountain')){
+       const hit=terrainInterval(x,y,m);if(!hit)continue;
+       const dx=(y.x-x.x)/(m.w/2),dy=(y.y-x.y)/(m.h/2),ux=(x.x-m.x)/(m.w/2),uy=(x.y-m.y)/(m.h/2);
+       const closest=clamp(-(ux*dx+uy*dy)/Math.max(1e-16,dx*dx+dy*dy),hit[0],hit[1]);
+       const ts=[hit[0],hit[1],closest];for(let k=1;k<n;k++)if(k/n>hit[0]&&k/n<hit[1])ts.push(k/n);
+       for(const t of ts){const p=lerp(x,y,t),z=(za+(zb-za)*(along+d*t)/Math.max(.001,len))*6;const h=terrainHeight(s,p.x,p.y);if(h>.01)min=Math.min(min,z-h);}
+     }
+   }along+=d;
+ }return min;
+}

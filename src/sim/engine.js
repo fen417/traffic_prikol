@@ -5,7 +5,7 @@ import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
 import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots,beginRecovery,stepRecoveries,recoveryPositions,recordJourney,stepParkingRecovery} from './fleet.js';
 import {
-  clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius,curvePolyline,segmentHitsTerrain
+  clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius,curvePolyline,segmentHitsTerrain,structureLengths,mountainClearance
 } from './geometry.js';
 // Deterministic transport simulation; no DOM dependencies.
 import {
@@ -330,13 +330,12 @@ export function engineFactory(C){
     remapBaseline(before,b.id,r.id,rr.id);
     return n
   }
- function terrainCost(s,a,b,z,roadType,control=null){
-    const samples=curvePolyline(a,b,control),hits=k=>s.terrain.some(t=>k.includes(t.kind)&&samples.slice(1).some((p,i)=>segmentHitsTerrain(samples[i],p,t)));
-    const water=hits(['river','lake']),mount=hits(['mountain']);
-    const kind=z<0?'tunnel':z>0?'elevated':mount?'tunnel':water?'bridge':'ground';
-    const mult=kind==='bridge'?3.2:kind==='tunnel'?(z<0?4.2:4.5):kind==='elevated'?2.7:1;
-    const len=length(samples);
-    return {cost:Math.ceil(len*roadType.price*mult),len,kind,mult};
+ function terrainCost(s,a,b,z,roadType,control=null,az=z){
+    const samples=curvePolyline(a,b,control),len=length(samples),parts=structureLengths(samples,s.terrain);
+    const ground=az===0&&z===0,kind=ground?(parts.tunnel>1e-6?'tunnel':parts.bridge>1e-6?'bridge':'ground'):Math.max(az,z)>0?'elevated':'tunnel';
+    const weighted=ground?parts.ground+parts.bridge*3.2+parts.tunnel*4.5:len*(kind==='elevated'?2.7:4.2);
+    const clearance=kind==='elevated'?mountainClearance(s,samples,az,z,roadType.width):Infinity;
+    return {cost:Math.ceil(weighted*roadType.price),len,kind,mult:weighted/Math.max(.001,len),bridgeLength:ground?parts.bridge:0,tunnelLength:ground?parts.tunnel:0,weighted,clearance};
   }
  function endpoint(s,p,z,before){
     let n=locate(s,p,z);
@@ -361,7 +360,8 @@ export function engineFactory(C){
     let z=cmd.z||0,a=locate(s,cmd.a,cmd.az??z),b=locate(s,cmd.b,z);
     a=a.node||a;
     b=b.node||b;
-    let v=terrainCost(s,a,b,z,t,cmd.control);
+    let v=terrainCost(s,a,b,z,t,cmd.control,cmd.az??z);
+    if(v.clearance<.8)return {...v,ok:false,error:'Недостаточная высота над горой (поднимите дорогу или используйте тоннель)'};
     if(!Number.isFinite(v.len)||v.len<18)return {
       ...v,ok:false,error:"Слишком короткий участок"
     };
@@ -523,8 +523,9 @@ export function engineFactory(C){
         const hit=roadBuildingConflict(s,a,b,t.width,c);
         if(hit)return {ok:false,error:'Расширение пересекает здание #'+hit.id};
       }
-      const mult=r.kind==='bridge'?3.2:r.kind==='tunnel'?(r.z<0?4.2:4.5):r.kind==='elevated'||r.z>0?2.7:r.z<0?4.2:1;
-      cost=Math.ceil(Math.max(0,t.price-type(r.type).price)*len*mult);
+      const costProfile=terrainCost(s,a,b,b.z??r.z,t,c,a.z??r.z);
+      if(costProfile.clearance<.8)return {ok:false,error:'Недостаточная высота над горой'};
+      cost=Math.ceil(Math.max(0,t.price-type(r.type).price)*costProfile.weighted);
       if(s.mode!=="sandbox"&&s.cash<cost)return {
         ok:false,error:"Недостаточно средств"
       }
