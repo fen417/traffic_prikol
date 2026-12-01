@@ -42,3 +42,10 @@ export function reconcileApproaches(s,type,before){
     if(phases.length)n.signal.phases=phases;else n.signal=null;
   }
 }
+
+// Rewrite the baseline too: a split is an ID change, not a new movement.
+export function remapBaseline(before,node,from,to){
+  const a=before?.get(node);if(!a)return;
+  for(const set of [a.in,a.out])if(set.delete(from))set.add(to);
+  for(const set of [a.inL,a.outL])for(const k of [...set])if(k.startsWith(from+':')){set.delete(k);set.add(to+k.slice(String(from).length));}
+}

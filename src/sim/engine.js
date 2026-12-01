@@ -1,4 +1,4 @@
-import {approachState,reconcileApproaches,remapApproach} from './approach-rules.js';
+import {approachState,reconcileApproaches,remapApproach,remapBaseline} from './approach-rules.js';
 import {planParking,parkingPoint,parkingSpeed} from './parking-maneuvers.js';
 import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
@@ -309,7 +309,7 @@ export function engineFactory(C){
       }
     }return near||p
   }
- function split(s,r,p,t){
+ function split(s,r,p,t,before){
     let a=point(s,r.a),b=point(s,r.b);
     if(dist(p,a)<3)return a;
     if(dist(p,b)<3)return b;
@@ -325,6 +325,7 @@ export function engineFactory(C){
     };
     s.roads.push(rr);
     remapApproach(b,r.id,rr.id);
+    remapBaseline(before,b.id,r.id,rr.id);
     return n
   }
  function terrainCost(s,a,b,z,roadType,control=null){
@@ -335,10 +336,10 @@ export function engineFactory(C){
     const len=length(samples);
     return {cost:Math.ceil(len*roadType.price*mult),len,kind,mult};
   }
- function endpoint(s,p,z){
+ function endpoint(s,p,z,before){
     let n=locate(s,p,z);
     if(n.node)return n.node;
-    if(n.road)return split(s,n.road,n,n.t);
+    if(n.road)return split(s,n.road,n,n.t,before);
     return node(s,p.x,p.y,z)
   }
  function roadBuildingConflict(s,a,b,width,control){
@@ -399,7 +400,7 @@ export function engineFactory(C){
     let v=preview(s,cmd);
     if(!v.ok)return v;
     const before=approachState(s,type);
-    let z=cmd.z||0,a=endpoint(s,cmd.a,cmd.az??z),b=endpoint(s,cmd.b,z);
+    let z=cmd.z||0,a=endpoint(s,cmd.a,cmd.az??z,before),b=endpoint(s,cmd.b,z,before);
     if(a.id===b.id)return {
       ok:false,error:"Совпадающие узлы"
     };
@@ -440,7 +441,7 @@ export function engineFactory(C){
         let upper=1;
         for(let h of hits){
           let existing=points.find(x=>dist(x.n,h)<2)?.n;
-          let n=split(s,r,h,h.u/upper);
+          let n=split(s,r,h,h.u/upper,before);
           upper=h.u;
           if(existing&&n.id!==existing.id){
             for(let rr of s.roads){
@@ -528,7 +529,7 @@ export function engineFactory(C){
     }if(cmd.partial){
       let a=point(s,r.a),b=point(s,r.b),p=r.control?{
         x:.25*a.x+.5*r.control.x+.25*b.x,y:.25*a.y+.5*r.control.y+.25*b.y
-      }:lerp(a,b,.5),n=split(s,r,p,.5);
+      }:lerp(a,b,.5),n=split(s,r,p,.5,before);
       if(cmd.end==="b")r=s.roads.find(x=>x.a===n.id&&x.id!==r.id)||r
     }if(cmd.op==="convert"){
       r.type=cmd.type;
