@@ -63,7 +63,7 @@ export function parkedPrivateCars(s) {
   for(const b of s.buildings)for(const a of b.fleet||[]){
     if(a.state==='driving')continue;
     if(a.state==='stranded'){
-      if(a.stranded)out.push({...a.stranded,parked:true,blocked:true,state:'stranded'});
+      if(a.stranded)out.push({...a.stranded,...(a.tow?towPose(a,s.time):{}),parked:true,blocked:!a.tow,towing:!!a.tow,state:'stranded'});
       continue;
     }
     const at=buildings.get(a.carAt);
@@ -120,4 +120,27 @@ export function recordJourney(s,created,waiting){
   s.stats.tripTime=(s.stats.tripTime||0)+elapsed;
   s.stats.measuredWait=(s.stats.measuredWait||0)+wait;
   s.stats.wait=(s.stats.wait||0)+wait;
+}
+
+export function stepParkingRecovery(s){
+  if(!s.parkingManeuvers)return;
+  const byId=new Map(s.buildings.map(b=>[b.id,b])),nodes=new Map(s.nodes.map(n=>[n.id,n]));
+  for(const owner of s.buildings)for(const a of owner.fleet||[]){
+    if(a.state!=='stranded'||!a.stranded)continue;
+    const v=a.stranded;v.strandedAt??=s.time;
+    if(!a.tow&&s.time-v.strandedAt>=30){
+      const b=byId.get(a.owner),n=b&&nodes.get(b.node);if(!b||!n)continue;
+      const slot=freeSlot(occupiedSlots(s,b.id,a.id)),to=bayPose(b,n,slot),from=v.center||v;
+      a.reservedParking={building:b.id,slot};
+      a.tow={from:{x:from.x,y:from.y,z:from.z||0,angle:from.angle||0},to,building:b.id,slot,start:s.time,end:s.time+Math.max(15,Math.hypot(from.x-to.x,from.y-to.y)/8)};
+    }
+    if(a.tow&&s.time>=a.tow.end){
+      const t=a.tow;a.carAt=t.building;a.location=t.building;a.parkingSlot=t.slot;a.state='parked';a.ready=s.time+10;
+      delete a.stranded;delete a.tow;delete a.reservedParking;
+    }
+  }
+}
+export function towPose(a,time){
+  const t=a.tow,u=Math.max(0,Math.min(1,(time-t.start)/Math.max(.001,t.end-t.start)));
+  return {x:t.from.x+(t.to.x-t.from.x)*u,y:t.from.y+(t.to.y-t.from.y)*u,z:t.from.z+(t.to.z-t.from.z)*u+Math.sin(Math.PI*u)*1.5,angle:t.from.angle+(t.to.angle-t.from.angle)*u};
 }

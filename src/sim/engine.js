@@ -3,7 +3,7 @@ import {approachState,reconcileApproaches,remapApproach,remapBaseline} from './a
 import {planParking,parkingPoint,parkingSpeed} from './parking-maneuvers.js';
 import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
-import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots,beginRecovery,stepRecoveries,recoveryPositions,recordJourney} from './fleet.js';
+import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots,beginRecovery,stepRecoveries,recoveryPositions,recordJourney,stepParkingRecovery} from './fleet.js';
 import {
   clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius,curvePolyline,segmentHitsTerrain
 } from './geometry.js';
@@ -592,7 +592,7 @@ export function engineFactory(C){
       return best;
     }
     const candidates=[...s.vehicles];
-    for(const b of s.buildings)for(const a of b.fleet||[])if(a.state==='stranded'&&a.stranded)candidates.push(a.stranded);
+    for(const b of s.buildings)for(const a of b.fleet||[])if(a.state==='stranded'&&a.stranded&&!a.tow)candidates.push(a.stranded);
     for(const v of candidates){
       const a=fleetAgent(s,v.fleetId);
       if(v.fleetId&&!a){lost++;continue;}
@@ -601,7 +601,11 @@ export function engineFactory(C){
       }
       let e=g.edges.get(v.edge),oldE=old?.edges.get(v.edge),p;
       if(v.parking){
-        const t=v.parking,expected=t.phase==='exit'?parkingPoint(t,t.len):parkingPoint(t,0);
+        const t=v.parking;
+        // A severed exit returns along its original curve. An arrival can finish
+        // inside its existing parcel without a live lane. No coordinate jump.
+        if(v.parkingRecovery&&bs.has(t.building)){active.push(v);continue;}
+        const expected=t.phase==='exit'?parkingPoint(t,t.len):parkingPoint(t,0);
         const lane=e&&lanePoint(e,t.phase==='exit'?e.entry:e.exit),b=bs.get(t.building);
         if(e&&b&&lane&&dist(lane,expected)<.05&&Math.abs(lane.z-expected.z)<.01&&Math.cos(lane.angle-expected.angle)>.99&&laneAllowed(g,e,v.kind)){
           const rest=route(g,e.b,v.goal,v.kind,e);
@@ -610,8 +614,9 @@ export function engineFactory(C){
             active.push(v);continue;
           }
         }
+        if(a&&b){v.parkingRecovery=true;t.reversing=t.phase==='exit';v.speed=0;active.push(v);continue;}
         p=parkingPoint(t);delete v.parking;
-        if(a){delete a.reservedParking;a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true};continue;}
+        if(a){delete a.reservedParking;a.state='stranded';a.stranded={...v,...p,center:p,speed:0,blocked:true,strandedAt:s.time};continue;}
       }
       if(v.turn){
         const t=v.turn,next=g.edges.get(t.to);
@@ -846,20 +851,25 @@ export function engineFactory(C){
     if(s.failed&&s.mode!=="sandbox")return g;
     s.time+=dt;
     stepRecoveries(s);
+    stepParkingRecovery(s);
     let epoch=Math.floor(s.time/5);
     if(epoch!==g.epoch){
       g.epoch=epoch;
       g.routeCache.clear()
     }let loads=new Map(),groups=new Map(),reserved=new Set(),done=new Set(),trains=trainPositions(s);
-    const physical=occupancyIndex(g,s.parkingManeuvers?[...s.vehicles,...parkedPrivateCars(s)]:s.vehicles,s.time-dt);
+    const physical=occupancyIndex(g,s.parkingManeuvers?[...s.vehicles,...parkedPrivateCars(s).filter(v=>!v.towing)]:s.vehicles,s.time-dt);
     for(const v of s.vehicles){
       if(v.parking){
-        const t=v.parking,before=t.progress,delta=Math.min(parkingSpeed(t)*dt,t.len-t.progress);
-        t.progress+=delta;const p=parkingPoint(t);
+        const t=v.parking,before=t.progress;
+        const delta=Math.min(parkingSpeed(t)*dt,t.reversing?t.progress:t.len-t.progress);
+        t.progress+=t.reversing?-delta:delta;const p=parkingPoint(t);
         if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;updateDelay(v,dt,'parking',null,g.edges.get(v.edge)?.road,g.edges.get(v.edge)?.road);}
         else{physical.put(v,p);v.speed=delta/dt;v.travel+=delta;updateDelay(v,dt,null,null,null,g.edges.get(v.edge)?.road);}
-        if(t.progress>=t.len-1e-6){
-          delete v.parking;
+        if(t.reversing&&t.progress<=1e-6){
+          const a=fleetAgent(s,v.fleetId);if(a){a.state='parked';a.location=t.building;a.ready=s.time+5;delete a.reservedParking;}
+          done.add(v.id);delete v.parking;delete v.parkingRecovery;
+        }else if(!t.reversing&&t.progress>=t.len-1e-6){
+          delete v.parking;delete v.parkingRecovery;
           if(t.phase==='arrival'){done.add(v.id);finish(s,v,g);}
           else{v.justTurned=true;v.speed=0;}
         }
@@ -1084,13 +1094,13 @@ export function engineFactory(C){
  function snapshot(s,g,includeHistory=true){
     let positions=s.vehicles.map(v=>{
       let e=g.edges.get(v.edge);
-      if(!e)return null;
+      if(!e&&!v.parking)return null;
       return {...v,...vehiclePoint(g,v,s.time)};
     }).filter(Boolean);
     let load={
     };
     for(let v of positions){
-      let r=g.edges.get(v.edge).road;
+      let r=g.edges.get(v.edge)?.road;if(r==null)continue;
       let a=load[r]||(load[r]={
         n:0,slow:0,speed:0
       });

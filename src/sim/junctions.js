@@ -94,7 +94,7 @@ export function occupancyIndex(g,vehicles,time){
       !nearby(p,corridors).some(o=>o.id!==v.id&&bodiesOverlap(body,o));
   }
   function reserve(v,t){
-    if(t.pieces){for(const {d,p} of parkingSamples(t))if(d>=t.progress-2)addReservation(v,p);return;}
+    if(t.pieces){const end=t.phase==='exit'&&!t.reversing&&t.len-t.progress>24?t.len-12:t.len;for(const {d,p} of parkingSamples(t))if(t.reversing?d<=t.progress+2:d>=t.progress-2&&d<=end)addReservation(v,p);return;}
     for(let d=t.progress||0;d<t.len+2;d+=2){
       const atD=Math.min(d,t.len),p=at(t.points,atD);
       p.z=t.z+(t.zEnd-t.z)*atD/Math.max(.01,t.len);
