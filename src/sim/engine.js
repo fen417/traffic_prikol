@@ -1,3 +1,4 @@
+import {updateDelay,aggregateDelay} from './traffic-diagnostics.js';
 import {approachState,reconcileApproaches,remapApproach,remapBaseline} from './approach-rules.js';
 import {planParking,parkingPoint,parkingSpeed} from './parking-maneuvers.js';
 import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
@@ -855,8 +856,8 @@ export function engineFactory(C){
       if(v.parking){
         const t=v.parking,before=t.progress,delta=Math.min(parkingSpeed(t)*dt,t.len-t.progress);
         t.progress+=delta;const p=parkingPoint(t);
-        if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;}
-        else{physical.put(v,p);v.speed=delta/dt;v.travel+=delta;}
+        if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;updateDelay(v,dt,'parking',null,g.edges.get(v.edge)?.road,g.edges.get(v.edge)?.road);}
+        else{physical.put(v,p);v.speed=delta/dt;v.travel+=delta;updateDelay(v,dt,null,null,null,g.edges.get(v.edge)?.road);}
         if(t.progress>=t.len-1e-6){
           delete v.parking;
           if(t.phase==='arrival'){done.add(v.id);finish(s,v,g);}
@@ -872,8 +873,8 @@ export function engineFactory(C){
         const before=t.progress,delta=Math.min(v.speed*dt,Math.max(0,t.len-t.progress));
         t.progress+=delta;
         const p=vehiclePoint(g,v,s.time);
-        if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;}
-        else{physical.put(v,p);v.travel+=delta;}
+        if(!physical.free(v,p)){t.progress=before;v.speed=0;v.wait+=dt;updateDelay(v,dt,'exit',t.node,g.edges.get(t.to)?.road,g.edges.get(v.edge)?.road);}
+        else{physical.put(v,p);v.travel+=delta;updateDelay(v,dt,null,null,null,g.edges.get(v.edge)?.road);}
         reserved.add(t.node);
         if(t.progress>=t.len-1e-6){
           v.edge=t.to;v.index++;v.pos=t.entry;v.stopWait=0;
@@ -897,7 +898,7 @@ export function engineFactory(C){
     mobil(s,g,groups);
     for(const a of groups.values())a.sort((a,b)=>b.pos-a.pos);
     if(Math.floor((s.time-dt)/5)!==Math.floor(s.time/5))gridlock(s,g,groups);
-    const grants=new Map(),requests=new Map();
+    const grants=new Map(),requests=new Map(),denied=new Map();
     for(const [k,vs] of groups){
       const e=g.edges.get(k),v=vs[0];
       if(!e||!v||v.edge!==k||v.parking||v.turn||v.justTurned||v.blocked)continue;
@@ -908,14 +909,17 @@ export function engineFactory(C){
       if(prio==='stop'&&v.speed<.8)v.stopWait=(v.stopWait||0)+dt;
       const merge=n.merge?.[next.road]||0;
       const free=!(groups.get(next.key)||[]).some(w=>w.id!==v.id&&w.pos<next.entry+separation(v,w)+merge+1);
-      if(!free||!signalOK(s,g,e,next)||(prio==='stop'&&(v.stopWait||0)<1))continue;
-      if(!physical.corridorFree(v,connector(g,e,next)))continue;
+      if(!signalOK(s,g,e,next)){denied.set(v.id,'signal');continue;}
+      if(!free){denied.set(v.id,'exit');continue;}
+      if(prio==='stop'&&(v.stopWait||0)<1){denied.set(v.id,'yield');continue;}
+      if(!physical.corridorFree(v,connector(g,e,next))){denied.set(v.id,'yield');continue;}
       if(!requests.has(e.b))requests.set(e.b,[]);
       requests.get(e.b).push({v,prio});
     }
     for(const [node,rs] of requests){
       rs.sort((a,b)=>(a.v.junctionWaitSince+(a.prio==='main'?0:8))-(b.v.junctionWaitSince+(b.prio==='main'?0:8))||a.v.id-b.v.id);
       grants.set(node,rs[0].v.id);
+      for(const r of rs.slice(1))denied.set(r.v.id,'yield');
     }
     for(const [k,vs] of groups){
       const e=g.edges.get(k);
@@ -936,7 +940,7 @@ export function engineFactory(C){
         const hold=Math.min(8,(e.exit-e.entry)*.3),stopDist=Math.max(0,remaining-hold);
         if(next||v.blocked)limit=Math.min(limit,Math.sqrt((stop?0:169)+6*(stop?stopDist:remaining))+.01);
         if(stop)gap=Math.min(gap,stopDist);
-        gap=Math.min(gap,crossingGap(g,e,v,trains));
+        const railGap=crossingGap(g,e,v,trains);gap=Math.min(gap,railGap);
         const desired=1.2+v.speed*.85+Math.max(0,v.speed*(v.speed-(front?.speed||0))/(2*Math.sqrt(2*3)));
         const acc=2*(1-(v.speed/Math.max(.1,limit))**4-(Number.isFinite(gap)?(desired/Math.max(.1,gap))**2:0));
         v.speed=clamp(v.speed+clamp(acc,-7,2)*dt,0,limit);
@@ -949,7 +953,18 @@ export function engineFactory(C){
           p=vehiclePoint(g,v,s.time);
         }else{v.travel+=delta;if(delta>0&&g.scenarioRoads?.has(e.road)){v.usedRoads??=[];if(!v.usedRoads.includes(e.road))v.usedRoads.push(e.road);}if(v.laneChange&&s.time>=v.laneChange.end)delete v.laneChange;}
         physical.put(v,p);
-        if(v.speed<1)v.wait+=dt;
+        if(v.speed<1){
+          v.wait+=dt;
+          let reason=null,node=null,road=e.road;
+          if(v.blocked){reason='route';node=e.b;}
+          else if(v.laneChange){reason='lane';}
+          else if(railGap<12){reason='rail';}
+          else if(front&&front.pos-v.pos<separation(v,front)+12){reason=front.delayReason||'traffic';node=front.delayNode??null;road=front.delayRoad??e.road;}
+          else if(next&&!permitted&&remaining<25){reason=denied.get(v.id)||'yield';node=e.b;road=reason==='exit'?next.road:e.road;}
+          else if(!next&&s.parkingManeuvers&&remaining<1){reason='parking';node=e.b;}
+          else if(delta<.01){reason='traffic';}
+          updateDelay(v,dt,reason,node,road,e.road);
+        }else updateDelay(v,dt,null,null,null,e.road);
         if(v.pos>=e.exit-.05&&!v.blocked){
           if(next){
             if(!permitted)continue;
@@ -1081,7 +1096,8 @@ export function engineFactory(C){
       });
       a.n++;
       a.slow+=v.speed<3?1:0;
-      a.speed+=v.speed
+      a.speed+=v.speed;
+      aggregateDelay(a,v)
     }let tr=ensureTransit(s),crossingList=[],seenCross=new Set(),trains=trainPositions(s);
     for(let c of g.crossings.values())for(let p of c){
       let k=Math.round(p.x)+':'+Math.round(p.y);
@@ -1104,7 +1120,7 @@ export function engineFactory(C){
         stations:tr.stations,tracks:tr.tracks
       },bounds:bounds(s),trains,parkedBuses,parkedCars:parkedPrivateCars(s),recoveries:recoveryPositions(s),crossingList,vehicles:positions,roads:s.roads.map(r=>({
         ...r,points:g.geometry.get(r.id)?.p||[],len:g.geometry.get(r.id)?.len||0,load:load[r.id]||{
-          n:0,slow:0,speed:0
+          n:0,slow:0,speed:0,delay:0,waiting:0,reasons:{}
         }
       })),metrics:metrics(s,g),buildings:s.buildings.map(b=>({
         ...b,overloadStatus:overloadStatus(s,b),fleet:undefined,fleetSize:(b.fleet||[]).length,generated:undefined,rateCar:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='car').length,rateTruck:(b.generated||[]).filter(q=>q.time>=s.time-60&&q.kind==='truck').length,queue:b.queue.length
