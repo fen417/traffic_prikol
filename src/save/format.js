@@ -124,7 +124,7 @@ export function validateSave(raw,C){
     unique(d);
     if(!pos(d)||!finite(d.w)||!finite(d.h)||d.w<=0||d.h<=0||!roadRestrictions.has(d.restriction))fail('район')
   }
- for(let k of ['trips','crossTownTrips','goods','income','expense','lost','wait','distance','smooth','slow','detours','spawned','transit','gridlocks','peak','loanPaid','timedTrips','tripTime','measuredWait'])if(!finite(s.stats[k]))s.stats[k]=0;
+ for(let k of ['trips','crossTownTrips','goods','income','expense','lost','wait','distance','smooth','slow','detours','spawned','transit','gridlocks','peak','loanPaid','timedTrips','tripTime','measuredWait','measuredTransitTrips','transitTripTime','transitWaitTime','busJourneys','railJourneys','metroJourneys','freightJourneys','mixedJourneys','transitFreightTrips','transitPassengerTrips'])if(!finite(s.stats[k]))s.stats[k]=0;
  for(let k of ['spawnClock','growClock','townClock','historyClock','loan','loanDue'])if(!finite(s[k]))s[k]=0;
  s.seed=(s.seed>>>0)||417;
   s.rng=s.rng>>>0;

@@ -1,3 +1,4 @@
+import {recordScenarioJourney} from './scenarios.js';
 import {lanePoint,vehiclePoint,bodiesOverlap,occupancyIndex} from './junctions.js';
 import {completePrivateTrip,fleetAgent,parkedPrivateCars,beginRecovery,recordJourney} from './fleet.js';
 // Multimodal passenger and freight transport. Save-compatible extension of v1.
@@ -176,11 +177,11 @@ function board(s,l,f,stop){
   let remain=[];
   for(let q of t.waiting){
     let leg=q.legs[q.index];
-    if(f.onboard.length<cap&&leg?.line===l.id&&leg.from===stop){q.waitTime=(q.waitTime||0)+Math.max(0,s.time-q.queued);f.onboard.push(q);}
+    if(f.onboard.length<cap&&leg?.line===l.id&&leg.from===stop){const wait=Math.max(0,s.time-q.queued);q.waitTime=(q.waitTime||0)+wait;q.boardedAt=s.time;l.boardings=(l.boardings||0)+1;l.passengerWait=(l.passengerWait||0)+wait;f.onboard.push(q);}
     else remain.push(q)
   }t.waiting=remain
 }
-function arrive(s,l,f,stop,C){
+export function arrive(s,l,f,stop,C,g=null){
   let t=ensureTransit(s),remain=[];
   for(let q of f.onboard||[]){
     let leg=q.legs[q.index];
@@ -188,6 +189,9 @@ function arrive(s,l,f,stop,C){
       remain.push(q);
       continue
     }q.index++;
+    l.completedLegs=(l.completedLegs||0)+1;
+    l.passengerRide=(l.passengerRide||0)+Math.max(0,s.time-(q.boardedAt??s.time));delete q.boardedAt;
+    q.modes??=[];if(!q.modes.includes(l.kind))q.modes.push(l.kind);
     if(q.index<q.legs.length){
       q.queued=s.time;
       t.waiting.push(q);
@@ -205,6 +209,8 @@ function arrive(s,l,f,stop,C){
       let ob=s.buildings.find(b=>b.id===q.origin),db=s.buildings.find(b=>b.id===q.destination);
       if(ob&&db&&ob.town!==db.town)s.stats.crossTownTrips=(s.stats.crossTownTrips||0)+1;
       s.stats.transit++;
+      recordTransitStats(s,q);
+      if(g)recordScenarioJourney(s,g,q,ob,db);
       if(q.kind==='truck'&&q.purpose!=='return'){
         s.stats.goods++;
         t.delivered++
@@ -214,13 +220,21 @@ function arrive(s,l,f,stop,C){
   }f.onboard=remain;
   l.trips++
 }
-export function finishBus(s,v,C){
+export function recordTransitStats(s,q){
+ const m=s.stats,elapsed=Math.max(0,s.time-(q.created??s.time)),wait=Math.min(elapsed,Math.max(0,q.waitTime||0));
+ m.measuredTransitTrips=(m.measuredTransitTrips||0)+1;m.transitTripTime=(m.transitTripTime||0)+elapsed;m.transitWaitTime=(m.transitWaitTime||0)+wait;
+ const modes=new Set(q.modes||[]);for(const kind of ['bus','rail','metro','freight'])if(modes.has(kind)){const key=kind+'Journeys';m[key]=(m[key]||0)+1;}
+ if(modes.size>1)m.mixedJourneys=(m.mixedJourneys||0)+1;
+ if(q.kind==='truck')m.transitFreightTrips=(m.transitFreightTrips||0)+1;else m.transitPassengerTrips=(m.transitPassengerTrips||0)+1;
+}
+export function finishBus(s,v,C,g){
   let t=ensureTransit(s),l=s.lines.find(x=>x.id===v.line),f=t.fleet.find(x=>x.id===v.busId);
   if(!l||!f)return;
   f.running=false;
   f.stopIndex=(f.stopIndex+1)%l.stops.length;
   f.ready=s.time+4;
-  arrive(s,l,f,l.stops[f.stopIndex],C)
+  if(v.usedRoads?.length)for(const q of f.onboard||[])q.usedRoads=[...new Set([...(q.usedRoads||[]),...v.usedRoads])];
+  arrive(s,l,f,l.stops[f.stopIndex],C,g)
 }
 function passengerPoint(s,q,f=null,g=null){
   const l=s.lines.find(l=>l.id===(f?.line??q.legs?.[q.index]?.line));
@@ -280,7 +294,7 @@ export function railLegFree(t,path,id){
   const ownSingle=path.filter(x=>single.has(x.id));
   if(!ownSingle.length)return true;
   const nodes=new Set(ownSingle.flatMap(x=>[x.a,x.b]));
-  return !t.fleet.some(f=>f.id!==id&&f.running&&f.path?.slice(f.trackIndex||0).some(x=>single.has(x.id)&&(nodes.has(x.a)||nodes.has(x.b))));
+  return !t.fleet.some(f=>f.id!==id&&f.running&&(f.retreat?f.path:f.path?.slice(f.trackIndex||0))?.some(x=>single.has(x.id)&&(nodes.has(x.a)||nodes.has(x.b))));
 }
 export function stepTransit(s,g,dt,C,route,loads){
   let t=ensureTransit(s),physical=null;
@@ -335,11 +349,27 @@ export function stepTransit(s,g,dt,C,route,loads){
         f.running=false;
         f.ready=s.time+5;
         continue
-      }let occupied=t.fleet.some(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===track.id&&o.path[o.trackIndex].a!==seg.a&&track.tracks===1);
+      }
+      // Legacy saves may already contain two opposing trains on consecutive
+      // single-track segments. One backs to its last scheduled station,
+      // provided the entire retreat path is clear. Never reset its position.
+      const next=f.path[f.trackIndex+1];
+      if(!f.retreat&&next&&track.tracks===1){
+        const blocker=t.fleet.find(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===next.id&&o.path[o.trackIndex].a!==next.a&&o.path[o.trackIndex+1]?.id===seg.id);
+        const retreatIds=new Set(f.path.slice(0,f.trackIndex+1).map(x=>x.id));
+        if(blocker&&f.id>blocker.id&&!t.fleet.some(o=>o.id!==f.id&&o.running&&retreatIds.has(o.path?.[o.trackIndex]?.id)))f.retreat=true;
+      }
+      if(f.retreat){
+        const step=Math.min(f.progress,TRAIN_SPEED[l.kind]*dt*.5);f.progress-=step;
+        if(f.progress<=1e-8){if(f.trackIndex>0){f.trackIndex--;f.progress=f.path[f.trackIndex].len;}else{f.running=false;f.ready=s.time+12;delete f.retreat;}}
+        continue;
+      }
+      let occupied=t.fleet.some(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===track.id&&o.path[o.trackIndex].a!==seg.a&&track.tracks===1);
       let leader=t.fleet.filter(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===track.id&&o.path[o.trackIndex].a===seg.a&&o.progress>f.progress).sort((a,b)=>a.progress-b.progress)[0];
       if(!occupied){
         let advance=TRAIN_SPEED[l.kind]*dt;
         if(leader)advance=Math.max(0,Math.min(advance,leader.progress-f.progress-38));
+        if(next&&!railEntryFree(t,next,f.id))advance=Math.max(0,Math.min(advance,seg.len-Math.min(38,seg.len*.4)-f.progress));
         f.progress+=advance
       }if(f.progress>=seg.len){
         f.progress=seg.len;
@@ -351,7 +381,7 @@ export function stepTransit(s,g,dt,C,route,loads){
           f.running=false;
           f.stopIndex=(f.stopIndex+1)%l.stops.length;
           f.ready=s.time+6;
-          arrive(s,l,f,l.stops[f.stopIndex],C)
+          arrive(s,l,f,l.stops[f.stopIndex],C,g)
         }
       }
     }
