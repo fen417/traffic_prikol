@@ -4,7 +4,7 @@ import {BUILDING_KINDS,findPlot,roadHitsBuilding} from './plots.js';
 import {prepareJunctions,connector,separation,vehicleLength,vehiclePoint,occupancyIndex,lanePoint,bodiesOverlap} from './junctions.js';
 import {ensurePrivateFleet,fleetAgent,completePrivateTrip,parkedPrivateCars,fleetSummary,occupiedSlots} from './fleet.js';
 import {
-  clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius
+  clamp,dist,lerp,length,at,projection,intersect,inside,minimumCurveRadius,curvePolyline,segmentHitsTerrain
 } from './geometry.js';
 // Deterministic transport simulation; no DOM dependencies.
 import {
@@ -328,21 +328,12 @@ export function engineFactory(C){
     return n
   }
  function terrainCost(s,a,b,z,roadType,control=null){
-    let samples=Array.from({
-      length:21
-    },(_,i)=>{
-      let t=i/20,u=1-t;
-      return control?{
-        x:u*u*a.x+2*u*t*control.x+t*t*b.x,y:u*u*a.y+2*u*t*control.y+t*t*b.y
-      }:lerp(a,b,t)
-    });
-    let water=samples.some(p=>s.terrain.some(t=>(t.kind==="river"||t.kind==="lake")&&inside(p,t))),mount=samples.some(p=>s.terrain.some(t=>t.kind==="mountain"&&inside(p,t)));
-    let len=length(samples),mult=z>0?2.7:z<0?4.2:1;
-    if(water&&z===0)mult=3.2;
-    if(mount&&z===0)mult=4.5;
-    return {
-      cost:Math.ceil(len*roadType.price*mult),len,kind:water?"bridge":mount?"tunnel":z>0?"elevated":z<0?"tunnel":"ground"
-    }
+    const samples=curvePolyline(a,b,control),hits=k=>s.terrain.some(t=>k.includes(t.kind)&&samples.slice(1).some((p,i)=>segmentHitsTerrain(samples[i],p,t)));
+    const water=hits(['river','lake']),mount=hits(['mountain']);
+    const kind=z<0?'tunnel':z>0?'elevated':mount?'tunnel':water?'bridge':'ground';
+    const mult=kind==='bridge'?3.2:kind==='tunnel'?(z<0?4.2:4.5):kind==='elevated'?2.7:1;
+    const len=length(samples);
+    return {cost:Math.ceil(len*roadType.price*mult),len,kind,mult};
   }
  function endpoint(s,p,z){
     let n=locate(s,p,z);
@@ -513,19 +504,24 @@ export function engineFactory(C){
         ok:false,error:"Тип не открыт"
       };
       let a=point(s,r.a),b=point(s,r.b),c=r.control;
+      // Intermediate fractional elevation is not supported by legacy saves.
+      if(cmd.partial&&a.z!==b.z)return {ok:false,error:'Наклонный участок можно менять только целиком'};
       // Validate the actual half being converted before mutating/splitting the road.
+      if(cmd.partial&&!c){const mid=lerp(a,b,.5);if(cmd.end==='b')a=mid;else b=mid;}
       if(cmd.partial&&c){
         const ac=lerp(a,c,.5),cb=lerp(c,b,.5),mid=lerp(ac,cb,.5);
         if(cmd.end==='b'){a=mid;c=cb;}else{b=mid;c=ac;}
       }
       const error=radiusError(a,b,c,t);
       if(error)return {ok:false,error};
-      let len=length(shape(s,r));
+      const len=length(curvePolyline(a,b,c));
+      if(Math.abs((a.z??r.z)-(b.z??r.z))*6/Math.max(.001,len)>t.grade)return {ok:false,error:'Слишком крутой подъём для выбранного типа'};
       if(r.z===0&&r.kind==='ground'&&t.width>type(r.type).width){
-        const hit=roadBuildingConflict(s,point(s,r.a),point(s,r.b),t.width,r.control);
+        const hit=roadBuildingConflict(s,a,b,t.width,c);
         if(hit)return {ok:false,error:'Расширение пересекает здание #'+hit.id};
       }
-      cost=Math.ceil(Math.max(0,t.price-type(r.type).price)*len*(cmd.partial?.5:1));
+      const mult=r.kind==='bridge'?3.2:r.kind==='tunnel'?(r.z<0?4.2:4.5):r.kind==='elevated'||r.z>0?2.7:r.z<0?4.2:1;
+      cost=Math.ceil(Math.max(0,t.price-type(r.type).price)*len*mult);
       if(s.mode!=="sandbox"&&s.cash<cost)return {
         ok:false,error:"Недостаточно средств"
       }
@@ -1051,7 +1047,7 @@ export function engineFactory(C){
       s.failed="Банкротство";
       s.paused=true
     }
- let maintenance=s.roads.reduce((a,r)=>a+type(r.type).maintenance*dist(g.ns.get(r.a),g.ns.get(r.b)),0)*dt;
+ let maintenance=s.roads.reduce((a,r)=>a+type(r.type).maintenance*(g.geometry.get(r.id)?.len||0),0)*dt;
     if(s.mode!=="sandbox")s.cash-=maintenance;
     s.stats.expense+=maintenance;
  stepTransit(s,g,dt,C,route,loads);

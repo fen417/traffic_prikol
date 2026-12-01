@@ -236,6 +236,11 @@ export function removeLine(s,id){
   s.vehicles=s.vehicles.filter(v=>v.line!==id);
   s.lines=s.lines.filter(l=>l.id!==id)
 }
+// Entry reservation covers progress zero, both when spawning and crossing track boundaries.
+export function railEntryFree(t,seg,id){
+  const track=t.tracks.find(x=>x.id===seg?.id);if(!track)return false;
+  return !t.fleet.some(o=>o.id!==id&&o.running&&o.path?.[o.trackIndex]?.id===seg.id&&(o.path[o.trackIndex].a===seg.a?o.progress<38:track.tracks===1));
+}
 export function stepTransit(s,g,dt,C,route,loads){
   let t=ensureTransit(s),physical=null;
   for(let l of s.lines){
@@ -277,7 +282,7 @@ export function stepTransit(s,g,dt,C,route,loads){
  if(!f.running){
         if(s.time<f.ready)continue;
         let p=lineLeg(s,g,l,f.stopIndex,route);
-        if(!p)continue;
+        if(!p||!railEntryFree(t,p.path[0],f.id))continue;
         board(s,l,f,l.stops[f.stopIndex]);
         f.path=p.path;
         f.trackIndex=0;
@@ -289,13 +294,16 @@ export function stepTransit(s,g,dt,C,route,loads){
         f.running=false;
         f.ready=s.time+5;
         continue
-      }let occupied=t.fleet.some(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===track.id&&o.path[o.trackIndex].a!==seg.a&&o.progress>0&&track.tracks===1);
+      }let occupied=t.fleet.some(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===track.id&&o.path[o.trackIndex].a!==seg.a&&track.tracks===1);
       let leader=t.fleet.filter(o=>o.id!==f.id&&o.running&&o.path?.[o.trackIndex]?.id===track.id&&o.path[o.trackIndex].a===seg.a&&o.progress>f.progress).sort((a,b)=>a.progress-b.progress)[0];
       if(!occupied){
         let advance=TRAIN_SPEED[l.kind]*dt;
         if(leader)advance=Math.max(0,Math.min(advance,leader.progress-f.progress-38));
         f.progress+=advance
       }if(f.progress>=seg.len){
+        f.progress=seg.len;
+        const next=f.path[f.trackIndex+1];
+        if(next&&!railEntryFree(t,next,f.id))continue;
         f.trackIndex++;
         f.progress=0;
         if(f.trackIndex>=f.path.length){
@@ -319,8 +327,9 @@ export function trainPositions(s){
     let seg=f.path?.[f.trackIndex],a=station(s,seg?.a),b=station(s,seg?.b);
     if(!a||!b)return [];
     let k=Math.max(0,Math.min(1,f.progress/seg.len));
+    const angle=Math.atan2(b.y-a.y,b.x-a.x),offset=t.tracks.find(x=>x.id===seg.id)?.tracks===2?3:0;
     return [{
-      id:f.id,line:l.id,kind:l.kind,x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k,angle:Math.atan2(b.y-a.y,b.x-a.x),track:seg.id,z:l.kind==='metro'?-1:0,onboard:f.onboard.length
+      id:f.id,line:l.id,kind:l.kind,x:a.x+(b.x-a.x)*k-Math.sin(angle)*offset,y:a.y+(b.y-a.y)*k+Math.cos(angle)*offset,angle,track:seg.id,z:l.kind==='metro'?-1:0,onboard:f.onboard.length
     }]
   })
 }
@@ -402,7 +411,7 @@ export function buildTrack(s,m){
 }
 export function addRailLine(s,m){
   let kind=['rail','metro','freight'].includes(m.kind)?m.kind:'rail';
-  if(m.stops.length<2||m.stops.some(id=>station(s,id)?.kind!==(kind==='metro'?'metro':'rail')))return {
+  if(!Array.isArray(m.stops)||m.stops.length<2||m.stops.some((id,i)=>id===m.stops[(i+1)%m.stops.length]||station(s,id)?.kind!==(kind==='metro'?'metro':'rail')))return {
     ok:false,error:'Выберите две или более подходящих станции'
   };
   for(let i=0;

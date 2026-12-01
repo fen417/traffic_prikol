@@ -50,3 +50,25 @@ export function minimumCurveRadius(a,b,c){
   if(speed<=1e-9*Math.max(1,Math.hypot(ux,uy),Math.sqrt(ww)))return 0;
   return cross?2*speed**3/cross:Infinity;
 }
+
+// Segment/terrain intersection, including narrow obstacles between sample vertices.
+export function segmentHitsTerrain(a,b,t){
+  if(t.kind==='river'){
+    let lo=0,hi=1;
+    for(const [axis,min,max] of [['x',t.x,t.x+t.w],['y',t.y,t.y+t.h]]){
+      const d=b[axis]-a[axis];if(!d){if(a[axis]<min||a[axis]>max)return false;continue;}
+      const u=(min-a[axis])/d,v=(max-a[axis])/d;lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));if(lo>hi)return false;
+    }return true;
+  }
+  const norm=p=>({x:(p.x-t.x)/(t.w/2),y:(p.y-t.y)/(t.h/2)});
+  return projection({x:0,y:0},norm(a),norm(b)).d<=1;
+}
+export function curvePolyline(a,b,c,tolerance=.05){
+  if(!c)return [a,b];
+  const out=[a];
+  function subdivide(a,c,b,depth){
+    const ac=lerp(a,c,.5),cb=lerp(c,b,.5),mid=lerp(ac,cb,.5);
+    if(depth>=16||dist(mid,lerp(a,b,.5))<=tolerance){out.push(b);return;}
+    subdivide(a,ac,mid,depth+1);subdivide(mid,cb,b,depth+1);
+  }subdivide(a,c,b,0);return out;
+}

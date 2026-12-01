@@ -283,7 +283,7 @@ case 'line':r=transact(()=>{
         if(s.stage<6&&s.unlocks!=='all')return {
           ok:false,error:'Автобусы открываются на этапе 6'
         };
-        if(m.stops.length<2||m.stops.some(n=>!g.ns.has(n)))return {
+        if(!Array.isArray(m.stops)||m.stops.length<2||m.stops.some((n,i)=>!g.ns.has(n)||n===m.stops[(i+1)%m.stops.length]))return {
           ok:false,error:'Добавьте минимум две остановки'
         };
         for(let i=0;
@@ -299,18 +299,17 @@ case 'line':r=transact(()=>{
         }
       });
       break;
-case 'lineUpdate':{
-        let l=s.lines.find(x=>x.id===m.id);
-        if(!l)r={
-          ok:false,error:'Линия не найдена'
-        };
-        else{
-          l.count=Math.max(1,Math.min(40,m.count|0));
-          if(l.kind==='bus')l.capacity=m.capacity===12?12:8
-        }
-      }break;
-case 'lineDelete':removeLine(s,m.id);
-      break;
+case 'lineUpdate':r=transact(()=>{
+        const l=s.lines.find(x=>x.id===m.id);
+        if(!l)return {ok:false,error:'Линия не найдена'};
+        l.count=Math.max(1,Math.min(l.kind==='bus'?40:12,m.count|0));
+        if(l.kind==='bus')l.capacity=m.capacity===12?12:8;
+        return {ok:true};
+      });break;
+case 'lineDelete':r=transact(()=>{
+        if(!s.lines.some(l=>l.id===m.id))return {ok:false,error:'Линия не найдена'};
+        removeLine(s,m.id);return {ok:true};
+      });break;
 case 'interchangePreview':send('interchangePreview',{
         result:planInterchange(s,E,m.id,m.style)
       });
